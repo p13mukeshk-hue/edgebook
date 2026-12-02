@@ -2333,11 +2333,11 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
       <div id="broker-owned-note" class="broker-owned-note"><i class="fa-solid fa-shield-halved" style="color:var(--accent2);margin-right:5px"></i> Broker prices, size, symbol and execution timestamps update from the broker. You can edit the journal date, stop loss, target, playbook, notes and screenshots.<div id="broker-pnl-breakdown" class="broker-pnl-breakdown"></div><div id="broker-calculated-gross" class="broker-calculated-gross"></div></div>
       <div class="section-divider">Trade details</div>
       <div class="form-grid three" style="margin-bottom:14px">
-        <div class="field" id="tf-asset"><label>Asset class</label><select id="t-asset" onchange="updateSymbolDropdown();updateSizeLabel()"><option value="eq">Equities</option><option value="cx">Crypto</option><option value="fx">Forex</option><option value="cm">Commodities</option><option value="ix">Index</option><option value="fo" hidden>F&amp;O</option></select></div>
+        <div class="field" id="tf-asset"><label>Asset class</label><select id="t-asset" onchange="updateSymbolDropdown();updateSizeLabel()"><option value="eq">Equities</option><option value="cx">Crypto</option><option value="fx">Forex</option><option value="cm">Commodities</option><option value="ix">Index</option><option value="fo" id="t-asset-fo" disabled hidden>F&amp;O</option></select></div>
         <div class="field" id="tf-symbol"><label>Symbol <span style="color:var(--red)">*</span></label><select id="t-sym-select" style="display:none"></select><input id="t-sym" placeholder="Type symbol…"></div>
         <div class="field" id="tf-direction"><label>Direction</label><select id="t-dir" onchange="refreshTradeRiskRewardPreview()"><option>Long</option><option>Short</option></select></div>
       </div>
-      <!-- Indian index F&O fields — shown only for INR index symbols -->
+      <!-- Manual Indian index and broker-owned F&O details -->
       <div id="tf-fno-row" style="display:none;margin-bottom:14px">
         <div class="form-grid three">
           <div class="field"><label>Instrument</label>
@@ -7946,6 +7946,7 @@ function openTradeModal(id=null){
   document.getElementById('trade-modal-title').textContent=id?'Edit trade':'Log a trade';
   document.getElementById('t-edit-id').value=id||'';
   updateAccountSelect();
+  const foOption=document.getElementById('t-asset-fo');
   if(id){
     const t=trades.find(x=>String(x.id)===String(id)||String(x.brokerTradeId)===String(id));
     if(!t){
@@ -7953,6 +7954,7 @@ function openTradeModal(id=null){
       showToast('Please refresh the page and try again','error');
       return;
     }
+    if(foOption)foOption.hidden=t.asset!=='fo';
     document.getElementById('t-asset').value=t.asset;
     // Build dropdown for this asset class first
     updateSymbolDropdown();
@@ -7999,6 +8001,7 @@ function openTradeModal(id=null){
     renderScreenshotPreviews();
     setTradeBrokerOwnedMode(t);
   } else {
+    if(foOption)foOption.hidden=true;
     setTradeBrokerOwnedMode(null);
     ['t-entry','t-exit','t-size','t-sl','t-tp','t-time','t-notes','t-psych-prethought','t-psych-execution','t-psych-review'].forEach(x=>document.getElementById(x).value='');
     document.getElementById('t-sym').value='';

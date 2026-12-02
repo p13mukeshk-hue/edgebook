@@ -8,6 +8,13 @@ export const kitePositionKey = (item: KiteFill | KitePosition): string =>
 export const kiteExecutionKey = (fill: KiteFill): string =>
   JSON.stringify([kiteTradeDate(fill.filledAt), fill.exchange, fill.orderId, fill.tradeId]);
 
+export function kiteInstrumentClassification(exchange: string, symbol: string) {
+  const asset = ["NFO", "BFO", "CDS", "BCD"].includes(exchange) ? "fo" : exchange === "MCX" ? "cm" : "eq";
+  const optionType = asset !== "eq" ? symbol.match(/\d(CE|PE)$/)?.[1] ?? null : null;
+  const instrument = optionType ? "Options" : asset !== "eq" && /[A-Z0-9]FUT$/.test(symbol) ? "Futures" : null;
+  return { asset, instrument, optionType };
+}
+
 export type KiteOpeningSeed = { tradeDate: string; openingQuantity: number; multiplier: number; verifiedThrough: Date };
 export type KiteChargeQuote = { quantity: number; charges: KiteCharges };
 const chargeKeys = ["total", "brokerage", "transactionTax", "stampDuty", "exchangeTurnoverCharge", "sebiTurnoverCharge", "gst"] as const;

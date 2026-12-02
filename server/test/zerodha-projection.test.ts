@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KiteFill } from "../src/zerodha/client.js";
-import { kiteExecutionKey, projectZerodhaPosition, type KiteChargeQuote, type KiteOpeningSeed } from "../src/zerodha/projection.js";
+import { kiteExecutionKey, kiteInstrumentClassification, projectZerodhaPosition, type KiteChargeQuote, type KiteOpeningSeed } from "../src/zerodha/projection.js";
 
 const monday = "2026-11-30";
 const tuesday = "2026-12-01";
@@ -20,6 +20,12 @@ function fee(quantity: number, total: number): KiteChargeQuote {
 }
 
 describe("Zerodha fill projection", () => {
+  it("classifies expiry-coded Kite futures and options without treating equity symbols as derivatives", () => {
+    expect(kiteInstrumentClassification("NFO", "NIFTY26DECFUT")).toEqual({ asset: "fo", instrument: "Futures", optionType: null });
+    expect(kiteInstrumentClassification("BFO", "SENSEX26DEC82000PE")).toEqual({ asset: "fo", instrument: "Options", optionType: "PE" });
+    expect(kiteInstrumentClassification("MCX", "GOLD26DECFUT")).toEqual({ asset: "cm", instrument: "Futures", optionType: null });
+    expect(kiteInstrumentClassification("NSE", "ABC1CE")).toEqual({ asset: "eq", instrument: null, optionType: null });
+  });
   it("carries a verified position, retains each partial exit, and allocates all order charges once", () => {
     const fills = [
       fill("01", "entry", "BUY", 300, 25),

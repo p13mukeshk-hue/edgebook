@@ -4,7 +4,7 @@ import type { AppConfig } from "../config.js";
 import { AesGcmTokenCipher } from "../ctrader/crypto.js";
 import type { Database } from "../db/database.js";
 import { KiteApiError, KiteReadClient, zerodhaCredentialsSchema, zerodhaTokenAad, type KiteFill, type KitePosition } from "./client.js";
-import { kiteExecutionKey, kitePositionKey, kiteTradeDate, projectZerodhaPosition, type KiteChargeQuote, type KiteOpeningSeed, type KiteProjectedTrade } from "./projection.js";
+import { kiteExecutionKey, kiteInstrumentClassification, kitePositionKey, kiteTradeDate, projectZerodhaPosition, type KiteChargeQuote, type KiteOpeningSeed, type KiteProjectedTrade } from "./projection.js";
 
 type Connection = {
   id: string;
@@ -81,9 +81,7 @@ function positionSeed(position: KitePosition, fills: readonly KiteFill[], tradeD
 
 async function upsertTrade(db: PoolClient, connection: Connection, trade: KiteProjectedTrade): Promise<number> {
   const payload = JSON.stringify(trade.brokerData);
-  const asset = ["NFO", "BFO", "CDS", "BCD"].includes(trade.exchange) ? "fo" : trade.exchange === "MCX" ? "cm" : "eq";
-  const optionType = asset !== "eq" ? trade.symbol.match(/\d(CE|PE)$/)?.[1] ?? null : null;
-  const instrument = optionType ? "Options" : asset !== "eq" && /\dFUT$/.test(trade.symbol) ? "Futures" : null;
+  const { asset, optionType, instrument } = kiteInstrumentClassification(trade.exchange, trade.symbol);
   const result = await db.query(`
     INSERT INTO trades (
       id, user_id, account_id, broker_connection_id, source_system, ingestion_method,
@@ -98,16 +96,17 @@ async function upsertTrade(db: PoolClient, connection: Connection, trade: KitePr
       WHERE broker_connection_id IS NOT NULL AND external_trade_key IS NOT NULL
     DO UPDATE SET
       account_id=EXCLUDED.account_id, legacy_account_id=EXCLUDED.legacy_account_id,
+      asset=EXCLUDED.asset, instrument=EXCLUDED.instrument, option_type=EXCLUDED.option_type,
       entry_price=EXCLUDED.entry_price, exit_price=EXCLUDED.exit_price,
       quantity=EXCLUDED.quantity, is_open=EXCLUDED.is_open, exit_at=EXCLUDED.exit_at,
       legacy_entry_time=EXCLUDED.legacy_entry_time, legacy_exit_time=EXCLUDED.legacy_exit_time,
       pnl=NULL, broker_data=EXCLUDED.broker_data, row_version=trades.row_version+1
     WHERE trades.user_id=EXCLUDED.user_id AND trades.source_system='zerodha' AND trades.ingestion_method='api'
       AND trades.deleted_at IS NULL AND (
-        trades.account_id, trades.legacy_account_id, trades.entry_price, trades.exit_price, trades.quantity,
+        trades.account_id, trades.legacy_account_id, trades.asset, trades.instrument, trades.option_type, trades.entry_price, trades.exit_price, trades.quantity,
         trades.is_open, trades.exit_at, trades.legacy_entry_time, trades.legacy_exit_time, trades.pnl, trades.broker_data
       ) IS DISTINCT FROM (
-        EXCLUDED.account_id, EXCLUDED.legacy_account_id, EXCLUDED.entry_price, EXCLUDED.exit_price, EXCLUDED.quantity,
+        EXCLUDED.account_id, EXCLUDED.legacy_account_id, EXCLUDED.asset, EXCLUDED.instrument, EXCLUDED.option_type, EXCLUDED.entry_price, EXCLUDED.exit_price, EXCLUDED.quantity,
         EXCLUDED.is_open, EXCLUDED.exit_at, EXCLUDED.legacy_entry_time, EXCLUDED.legacy_exit_time, EXCLUDED.pnl, EXCLUDED.broker_data
       )`, [randomUUID(), connection.user_id, connection.mapped_account_id, connection.id, trade.externalKey, trade.symbol,
     asset, trade.exchange, trade.product, trade.direction, trade.entryPrice, trade.exitPrice, trade.quantity,
