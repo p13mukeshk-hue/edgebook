@@ -1788,7 +1788,7 @@ try {
     brokerData: { provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1', grossProfit: '52.00', feesAndCharges: '-83.40', estimatedNetPnl: '-31.40' },
   });
   const kiteDetails = reviewElements.get('trade-pnl-details');
-  if (!/net p&l/i.test(kiteDetails.textContent) || !/estimat/i.test(kiteDetails.textContent) || !/[-−]₹31\.40/.test(kiteDetails.textContent)) failures.push('Kite trade details did not expose the estimated net after fees');
+  if (!/Estimated net P&L: -₹31\.40/.test(kiteDetails.textContent) || !/Estimated fees & charges: -₹83\.40/.test(kiteDetails.textContent)) failures.push('Kite trade details did not preserve the estimated net and full fee precision');
   review.setTradeBrokerOwnedMode(null);
   if (!kiteDetails.hidden || kiteDetails.textContent) failures.push('A new trade draft retained the preceding trade’s P&L details');
 } catch (error) {
@@ -2445,7 +2445,7 @@ try {
       pnlComponentsCoverage: { version: 1, source: 'ProtoOAClosePositionDetail', tradeLevelExact: true, grossProfit: true, brokerCommission: true, swap: true, pnlConversionFee: true, otherAccountCashFlowsIncluded: false, otherAccountCashFlowsAttribution: 'not_provided_by_position' },
     },
   });
-  if (!/class="pnl-pos"[^>]*>\+€2\.50<\/span>/.test(exactProviderHtml) || !/class="fees-charges-neutral"[^>]*>-€1\.25<\/span>/.test(exactProviderHtml) || visibleTradeText(exactProviderHtml).includes('+€1.25')) failures.push('Trade row did not keep exact cTrader gross and fees separate in provider currency');
+  if (!/class="pnl-pos"[^>]*>\+€2\.50<\/span>/.test(exactProviderHtml) || !/class="fees-charges-neutral" title="Fees and charges: -€1\.25[^>]*>-€1<\/span>/.test(exactProviderHtml) || visibleTradeText(exactProviderHtml).includes('+€1.25')) failures.push('Trade row did not show whole exact cTrader fees while preserving cents in the tooltip');
   const calculatedGrossTrade = {
     ...persistedTrade,
     id: 'ctrader-calculated-gross', source: 'ctrader', pnl: null, isOpen: false,
@@ -2460,11 +2460,10 @@ try {
     },
   };
   const calculatedGrossHtml = tradeRenderer.tradeRow(calculatedGrossTrade);
-  if (!/class="fees-charges-neutral"[^>]*>-\$0\.18<\/span>/.test(calculatedGrossHtml)) failures.push('Estimated combined fees were not rendered as a neutral signed charge');
-  if (/class="pnl-(?:pos|neg)"[^>]*>-\$0\.18<\/span>/.test(calculatedGrossHtml)) failures.push('Fees and charges incorrectly reused P&L red/green styling');
+  if (!/class="fees-charges-neutral" title="Estimated fees and charges: -\$0\.18[^>]*>\$0<\/span>/.test(calculatedGrossHtml)) failures.push('Sub-unit fees did not keep their precise amount in the tooltip or rendered a signed zero');
   if (!/class="pnl-neg"[^>]*>-\$20\.50<\/span>/.test(calculatedGrossHtml) || visibleTradeText(calculatedGrossHtml).includes('-$20.68')) failures.push('Calculated gross loss did not use red signed-money treatment separately from net P&L');
   if (/Calc\. gross|fa-calculator/.test(calculatedGrossHtml)) failures.push('Calculated gross row kept the noisy legacy label or calculator icon');
-  if ((visibleTradeText(calculatedGrossHtml).match(/est\./g)||[]).length<2) failures.push('Calculated gross and fees lost their separate estimate disclosures');
+  if ((visibleTradeText(calculatedGrossHtml).match(/est\./g)||[]).length!==1 || !/aria-label="Estimated gross P&L"/.test(calculatedGrossHtml)) failures.push('The estimate badge should remain on calculated gross only, not on fees');
   const calculatedGainHtml = tradeRenderer.tradeRow({
     ...calculatedGrossTrade,
     id: 'ctrader-calculated-gain',
@@ -2477,7 +2476,9 @@ try {
     brokerData: { provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1', grossProfit: '52.00', feesAndCharges: '-83.40', estimatedNetPnl: '-31.40' },
   };
   const kiteHtml = tradeRenderer.tradeRow(kiteTrade);
-  if (!/class="pnl-pos"[^>]*>\+₹52\.00<\/span>/.test(kiteHtml) || !/class="fees-charges-neutral"[^>]*>-₹83\.40<\/span>/.test(kiteHtml) || /[-−]₹31\.40/.test(visibleTradeText(kiteHtml)) || (visibleTradeText(kiteHtml).match(/est\./g)||[]).length!==1) failures.push('Kite winning gross, lower estimated net, and neutral estimated charges were not separated');
+  if (!/class="pnl-pos"[^>]*>\+₹52\.00<\/span>/.test(kiteHtml) || !/class="fees-charges-neutral" title="Estimated fees and charges: -₹83\.40[^>]*>-₹83<\/span>/.test(kiteHtml) || /₹31\.40|₹83\.40|est\./.test(visibleTradeText(kiteHtml))) failures.push('Kite charges did not show a compact gray amount with full estimate details in the tooltip only');
+  const roundUpFees=tradeRenderer.tradeRow({...kiteTrade,brokerData:{...kiteTrade.brokerData,feesAndCharges:'-83.65',estimatedNetPnl:'-31.65'}});
+  if (!/class="fees-charges-neutral"[^>]*>-₹84<\/span>/.test(roundUpFees)) failures.push('Whole-unit trade charges did not round to the nearest unit');
   const kiteGrossOnlyHtml = tradeRenderer.tradeRow({ ...kiteTrade, brokerData: { ...kiteTrade.brokerData, pnlAuthority: 'calculated', pnlMethod: 'zerodha_fills_gross_v1', feesAndCharges: null, estimatedNetPnl: null } });
   if (!/class="pnl-pos"[^>]*>\+₹52\.00<\/span>/.test(kiteGrossOnlyHtml) || /₹0\.00|₹83\.40/.test(visibleTradeText(kiteGrossOnlyHtml))) failures.push('Kite gross-only row hid the gross amount or misrepresented unavailable charges');
 } catch (error) {

@@ -8993,9 +8993,15 @@ function tradeRow(t,overlap=''){
     : grossPresentation
       ? `<span class="pnl-gross-estimate" title="${grossTitle}"><span class="${grossPresentation.amount>0?'pnl-pos':grossPresentation.amount<0?'pnl-neg':'pnl-neu'}">${escapeHtml(signedMoney(grossPresentation.amount,grossPresentation.currency?calculatedGrossCurrencyPrefix(grossPresentation.currency):tradeMoneyPrefix(t),2))}</span>${grossBadge}</span>`
       : `<span class="pnl-neu" title="${grossTitle}">—</span>`;
-  const feesStr=feesPresentation
-    ? `<span class="pnl-gross-estimate"><span class="fees-charges-neutral" title="${isLiveKiteTrade(t)?'Estimated brokerage, exchange charges, taxes and duties from Kite’s virtual contract note.':feesPresentation.isEstimate?'Estimated combined charges using observed opening/closing execution commissions and swap, conversion fee and other charge assumptions.':'Exact combined commission, swap and conversion fee from cTrader close details.'}">${escapeHtml(signedMoney(feesPresentation.amount,calculatedGrossCurrencyPrefix(feesPresentation.currency),2))}</span>${feesPresentation.isEstimate?'<span class="pnl-estimate-badge" aria-label="Estimated fees and charges">est.</span>':''}</span>`
-    : '<span style="color:var(--text3)" title="Combined fees and charges are unavailable for this row.">—</span>';
+  let feesStr='<span style="color:var(--text3)" title="Combined fees and charges are unavailable for this row.">—</span>';
+  if(feesPresentation){
+    const {amount,currency,isEstimate}=feesPresentation;
+    const prefix=calculatedGrossCurrencyPrefix(currency);
+    const rounded=Math.sign(amount)*Math.round(Math.abs(amount));
+    const source=isLiveKiteTrade(t)?'From Kite’s virtual contract note.':isEstimate?'Includes observed commissions and estimates for swap, conversion fees and other charges.':'From cTrader close details.';
+    const title=`${isEstimate?'Estimated fees':'Fees'} and charges: ${signedMoney(amount,prefix,2)}. ${source}`;
+    feesStr=`<span class="fees-charges-neutral" title="${escapeHtml(title)}">${escapeHtml(signedMoney(rounded,prefix,0))}</span>`;
+  }
 
   const symCell = isOpen
     ? `<div class="sym-open-wrap"><span class="sym-open-name" style="font-weight:600">${sym}</span><span class="sym-open-label">live</span></div>`
