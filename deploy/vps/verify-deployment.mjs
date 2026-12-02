@@ -63,6 +63,7 @@ requireText(worker, /CTRADER_MCP_ENABLED:\s*\$\{CTRADER_MCP_ENABLED:-false\}/, '
 const kiteWorker = serviceBlock(compose, 'zerodha-worker', 'migrate');
 requireText(kiteWorker, /profiles:\s*\["zerodha"\]/, 'Zerodha worker profile gate');
 requireText(kiteWorker, /command:\s*\["node",\s*"dist\/zerodha\/worker\.js"\]/, 'independent Zerodha worker entrypoint');
+requireText(kiteWorker, /^\s+UPLOAD_ROOT: \/tmp$/m, 'Zerodha worker satisfies shared config without mounting private uploads');
 for (const service of [api, kiteWorker]) {
   requireText(service, /ZERODHA_ENABLED:\s*\$\{ZERODHA_ENABLED:-false\}/, 'Zerodha requires explicit activation');
 }

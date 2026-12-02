@@ -223,6 +223,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
       SESSION_PEPPER: ${SESSION_PEPPER:?set SESSION_PEPPER}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # loadConfig requires an absolute path. This worker has no upload mount.
+      UPLOAD_ROOT: /tmp
       CTRADER_ENCRYPTION_KEYS: ${CTRADER_ENCRYPTION_KEYS:-}
       CTRADER_ACTIVE_KEY_VERSION: ${CTRADER_ACTIVE_KEY_VERSION:-}
       ZERODHA_ENABLED: ${ZERODHA_ENABLED:-false}

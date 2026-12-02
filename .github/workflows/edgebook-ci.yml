@@ -98,7 +98,7 @@ jobs:
           }
           const kite = model.services['zerodha-worker'];
           if (kite.environment.ZERODHA_ENABLED !== 'false' || model.services.api.environment.ZERODHA_ENABLED !== 'false' ||
-              kite.ports?.length || kite.environment.MIGRATION_DATABASE_URL || kite.environment.CTRADER_CLIENT_SECRET) {
+              kite.environment.UPLOAD_ROOT !== '/tmp' || kite.ports?.length || kite.environment.MIGRATION_DATABASE_URL || kite.environment.CTRADER_CLIENT_SECRET) {
             throw new Error('Zerodha rehearsal worker must be inactive, private, and limited to runtime credentials');
           }
           NODE
