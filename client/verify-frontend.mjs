@@ -683,14 +683,14 @@ try {
 for (const insightCanvas of ['symbol-chart', 'outcome-chart', 'direction-chart', 'day-chart']) {
   requireMatch(app, new RegExp(`id=["']${insightCanvas}["']`), `dashboard insight canvas ${insightCanvas}`);
 }
-requireMatch(app, /function renderDashboardInsights\(ledgerRows,closed,displayC,palette,view\)[\s\S]*?const ledger=ledgerRows\.filter/, 'dashboard insights use the shared authority-labelled event ledger');
+requireMatch(app, /function renderDashboardInsights\(ledgerRows,grossOutcomes,displayC,palette,view\)[\s\S]*?const ledger=ledgerRows\.filter/, 'dashboard insights keep net event amounts separate from gross outcomes');
 requireMatch(app, /const day=String\(event\.ledgerDate\|\|''\)\.slice\(0,10\)/, 'day consistency canonicalizes timestamp dates');
 requireMatch(app, /\.insight-ring-wrap canvas\{width:100%!important;height:100%!important\}/, 'dashboard ring canvases have bounded empty-state dimensions');
 requireMatch(app, /\.insight-ring-wrap\{[^}]*width:118px;height:118px/, 'prominent dashboard outcome rings');
 requireMatch(app, /class=["']insight-mini-card insight-ring-card["'][\s\S]{0,220}?Outcome Mix/, 'outcome card visual treatment');
 requireMatch(app, /class=["']insight-mini-card insight-ring-card["'][\s\S]{0,220}?Day Consistency/, 'day-consistency card visual treatment');
 requireMatch(app, /bySymbol[\s\S]{0,500}?Math\.abs\(b\.pnl\)-Math\.abs\(a\.pnl\)/, 'signed symbol P&L ranking retains gains and losses');
-requireMatch(app, /outcomeCounts=\[outcomes\.filter\(value=>value>0\)[\s\S]{0,160}?value===0/, 'outcome mix includes break-even trades');
+requireMatch(app, /summarizeGrossOutcomes\(grossOutcomes\.values\(\)\);\s*const outcomeCounts=\[wins,losses,breakeven\]/, 'outcome mix uses gross results including break-even');
 requireMatch(app, /dayCounts=\[dayValues\.filter\(value=>value>\.005\)[\s\S]{0,180}?Math\.abs\(value\)<=\.005/, 'day consistency includes profitable losing and flat days');
 requireMatch(app, /function renderDashboardInsights\([^)]*palette,view\)[\s\S]*?backgroundColor:\[palette\.positive,palette\.negative,palette\.neutral\]/, 'dashboard doughnuts use semantic theme colors');
 requireMatch(app, /symbolRows\.map\(row=>row\.pnl>=0\?palette\.positiveStrong:palette\.negativeStrong\)/, 'symbol P&L bars use semantic theme colors');
@@ -957,7 +957,7 @@ try {
   };
   const insightSource = sourceBetween('function setDashboardInsightEmpty', 'function renderCharts');
   const { exports: insightRenderer } = evaluateSecurityFixture(
-    insightSource,
+    `${sourceBetween('function summarizeGrossOutcomes', 'function ctraderFinancialPendingState')}\n${insightSource}`,
     {
       document: insightDocument,
       Chart: FakeInsightChart,
@@ -986,11 +986,12 @@ try {
     { symbol: 'XAUUSD', ledgerDate: '2026-08-02', displayPnl: -20, direction: 'Long', accountId: 'a' },
     { symbol: 'EURUSD', ledgerDate: '2026-08-03', displayPnl: 0, direction: 'Short', accountId: 'a' },
   ];
-  const closedOutcomes = [
-    { _displayPnl: 100, direction: 'Long', accountId: 'a' },
-    { _displayPnl: -200, direction: 'Short', accountId: 'a' },
-    { _displayPnl: 0, direction: 'Short', accountId: 'a' },
-  ];
+  const closedOutcomes = new Map([
+    [{ direction: 'Long', accountId: 'a' }, 100],
+    [{ direction: 'Short', accountId: 'a' }, 52],
+    [{ direction: 'Short', accountId: 'a' }, -5],
+    [{ direction: 'Short', accountId: 'a' }, 0],
+  ]);
   insightRenderer.renderDashboardInsights(realised, closedOutcomes, '$', insightPalette, { degraded: true });
   const symbolConfig = renderedInsightCharts.get('symbol-chart')?.config;
   const outcomeConfig = renderedInsightCharts.get('outcome-chart')?.config;
@@ -999,8 +1000,8 @@ try {
   if (symbolConfig?.data?.labels?.[0] !== 'BTCUSD' || symbolConfig?.data?.datasets?.[0]?.data?.[0] !== -200 || !insightDocument.getElementById('symbol-summary').textContent.includes('mixed provisional total -$100')) {
     failures.push('P&L-by-symbol insight omitted or misranked a losing symbol');
   }
-  if (outcomeConfig?.data?.datasets?.[0]?.data?.join(',') !== '1,1,1' || insightDocument.getElementById('outcome-rate').textContent !== '33%') {
-    failures.push('Outcome-mix insight does not reconcile wins losses and break-even trades');
+  if (outcomeConfig?.data?.datasets?.[0]?.data?.join(',') !== '2,1,1' || insightDocument.getElementById('outcome-rate').textContent !== '50%' || !insightDocument.getElementById('direction-summary').textContent.includes('Short 33% gross WR')) {
+    failures.push('Outcome and directional win rates did not use gross wins, losses and break-even');
   }
   if (directionConfig?.data?.datasets?.[0]?.data?.join(',') !== '100,-200') {
     failures.push('Direction-edge insight does not retain signed long/short P&L');
@@ -2088,9 +2089,9 @@ try {
 
 try {
   const { exports: analytics } = evaluateSecurityFixture(
-    `${dateValidationSource}\n${csvFingerprintSource}\n${analyticsCalculationSource}`,
-    { stableJson: value => JSON.stringify(value) },
-    '{compareTradeChronology,signedMoney,analyticsWeekKey,calculateEdgeDiagnostic,calculateAnalyticsDrawdown,bootstrapMonthlyOutcomes}',
+    `${dateValidationSource}\n${csvFingerprintSource}\n${analyticsCalculationSource}\n${sourceBetween('function summarizeGrossOutcomes', 'function ctraderFinancialPendingState')}`,
+    { stableJson: value => JSON.stringify(value), tradeSetupLabel: trade => trade.strategy || '' },
+    '{compareTradeChronology,signedMoney,analyticsWeekKey,calculateEdgeDiagnostic,analyticsSetupStats,calculateAnalyticsDrawdown,bootstrapMonthlyOutcomes}',
   );
   const chronology = [{ id: 3, date: '2026-01-03' }, { id: 1, date: '2026-01-01' }, { id: 2, date: '2026-01-02' }].sort(analytics.compareTradeChronology);
   if (chronology.map(trade => trade.id).join(',') !== '1,2,3') failures.push('Equity/analytics chronology sort regressed');
@@ -2098,13 +2099,18 @@ try {
     failures.push('Analytics/calendar sign or ISO week calculation regressed');
   }
   const edgeTrades = [
-    { date: '2026-01-01', pnl: 100, strategy: 'A' }, { date: '2026-01-02', pnl: -50, strategy: 'A' },
-    { date: '2026-01-08', pnl: 100 }, { date: '2026-01-09', pnl: -50 },
+    { date: '2026-01-01', pnl: 100, strategy: 'A' }, { date: '2026-01-02', pnl: -50, strategy: 'A', emotion: '😌 Calm' },
+    { date: '2026-01-08', pnl: 100 }, { date: '2026-01-09', pnl: -50, emotion: '😌 Calm' },
   ];
-  const edge = analytics.calculateEdgeDiagnostic(edgeTrades, trade => trade.pnl);
-  if (edge.winRate !== 0.5 || edge.avgWin !== 100 || edge.avgLoss !== 50 || edge.rrRatio !== 2 || edge.tagCoverage !== 0.5 || !Number.isFinite(edge.score)) {
-    failures.push('Transparent edge diagnostic calculation regressed');
+  const grossValues = new Map([[edgeTrades[0], 100], [edgeTrades[1], 52], [edgeTrades[3], 0], [{ strategy: 'B' }, 10]]);
+  const edge = analytics.calculateEdgeDiagnostic(edgeTrades, trade => trade.pnl, grossValues);
+  if (edge.winRate !== 0.75 || edge.calmWR !== 0.5 || edge.avgWin !== 100 || edge.avgLoss !== 50 || edge.rrRatio !== 2 || edge.tagCoverage !== 0.5 || !Number.isFinite(edge.score)) {
+    failures.push('Edge diagnostic gross win rates or net monetary inputs regressed');
   }
+  const noGross = analytics.calculateEdgeDiagnostic(edgeTrades, trade => trade.pnl, new Map());
+  if (noGross.winRate !== null || noGross.calmWR !== null || noGross.rrRatio !== 2) failures.push('Absence of gross evidence yielded a 0% win rate or changed net reward-to-risk');
+  const [setupA, setupB] = analytics.analyticsSetupStats(edgeTrades, trade => trade.pnl, grossValues);
+  if (setupA.name !== 'A' || setupA.winRate !== 100 || setupA.netCount !== 2 || setupA.expectancy !== 25 || setupB.name !== 'B' || setupB.winRate !== 100 || setupB.netCount !== 0 || setupB.expectancy !== null) failures.push('Setup gross win rate and net expectancy were not computed independently');
   const drawdownTrades = [
     { id: 3, date: '2026-01-03', pnl: 60 }, { id: 1, date: '2026-01-01', pnl: 100 },
     { id: 2, date: '2026-01-02', pnl: -150 }, { id: 4, date: '2026-01-04', pnl: 10 }, { id: 5, date: '2026-01-05', pnl: 100 },
@@ -2865,41 +2871,52 @@ try {
   assertNoExecutablePayload(filterDocument.getElementById('hm-acct').innerHTML, 'Heatmap account filter');
 
   const groupDocument = makeFakeDocument();
-  groupDocument.getElementById('hm-acct').value = 'all';
+  groupDocument.getElementById('hm-acct').value = 'kite';
+  groupDocument.getElementById('hm-from').value = '2026-08-17';
+  groupDocument.getElementById('hm-to').value = '2026-08-17';
   const heatmapGroupSource = sourceBetween('function renderHeatmap', 'function buildHmGridWithInsert');
-  const maliciousHeatmapTrade = { strategy: maliciousMarkup, pnl: 10, ledgerPnl:10, displayPnl:10, financialIsEstimate:false, accountId: null };
+  const heatmapRangeSource = sourceBetween('function hmDateRangePredicate', 'function hmHeatClass');
+  const grossOutcomeSource = sourceBetween('function closedTradeGrossOutcomes', 'function ctraderFinancialPendingState');
+  const heatmapKiteTrade = { id:'kite-fee-flip', strategy:maliciousMarkup, date:'2026-08-16', exitDate:'2026-08-17', isOpen:false, gross:52, accountId:'kite' };
+  const grossOnlyTrade = { id:'gross-only', date:'2026-08-17', isOpen:false, gross:-12, accountId:'kite' };
+  const openTrade = { id:'partial', date:'2026-08-17', isOpen:true, gross:-20, accountId:'kite' };
+  const outOfRangeTrade = { id:'yesterday', date:'2026-08-16', isOpen:false, gross:-20, accountId:'kite' };
+  const otherAccountTrade = { id:'other', date:'2026-08-17', isOpen:false, gross:-20, accountId:'other' };
+  const overlapTrade = { id:'csv-overlap', date:'2026-08-17', isOpen:false, gross:-20, accountId:'kite' };
+  const heatValues=[];
   const { exports: heatmapGroup } = evaluateSecurityFixture(
-    `${securityHelperSource}\n${positionSemanticsSource}\n${heatmapGroupSource}`,
+    `${securityHelperSource}\n${positionSemanticsSource}\n${grossOutcomeSource}\n${heatmapRangeSource}\n${heatmapGroupSource}`,
     {
       document: groupDocument,
       window: securityWindow,
       hmGroup: 'strategy',
+      hmRange: 'custom',
       hmSelected: null,
-      trades: [maliciousHeatmapTrade],
+      trades: [heatmapKiteTrade, grossOnlyTrade, openTrade, outOfRangeTrade, otherAccountTrade, overlapTrade],
       buildHmAcctFilter() {},
       stopDictation() {},
-      hmFilteredTrades: () => [maliciousHeatmapTrade],
-      buildHmGridWithInsert() {},
-      acctCur: () => '$',
-      tradeMoneyPrefix: () => '$',
-      tradeFinancialPresentation: trade => Number.isFinite(Number(trade?.pnl)) ? { amount: Number(trade.pnl), isEstimate: false } : null,
-      tradePnlToUSD: (trade, value = trade?.pnl) => Number(value),
-      tradePnlInAccountCurrency: (trade, value = trade?.pnl) => Number(value),
-      financialScopeForTrades: source => ({ included: source.map(trade => ({trade,presentation:{amount:Number(trade.pnl)}})) }),
-      financialCoverageForTrades: () => ({ overallComplete: true, overallIncompleteCount: 0, disconnectedConnectionCount: 0 }),
-      financialDisplayViewForTrades: () => ({ degraded:false,estimatedCount:0,coverage:{overallComplete:true,overallNet:10,overallIncompleteCount:0,disconnectedConnectionCount:0} }),
+      buildHmGridWithInsert: (_wrap, rows, _max, heatPnl) => heatValues.push(...rows.map(heatPnl)),
+      acctCur: () => '₹',
+      tradePnlCurrency: () => 'INR',
+      tradeGrossPnlPresentation: trade => ({ amount:trade.gross }),
+      tradeFinancialCloseDate: trade => trade.exitDate||trade.date,
+      financialDisplayViewForTrades: source => ({
+        analysisLedger:[{...heatmapKiteTrade,ledgerDate:'2026-08-17',ledgerPnl:-31.4,displayPnl:-31.4,financialKind:'estimated_net',financialIsEstimate:true}],
+        degraded:true,coverage:{overallComplete:false,disconnectedConnectionCount:0,scope:{included:source.filter(trade=>trade!==grossOnlyTrade&&trade!==overlapTrade).map(trade=>({trade,presentation:{}})),estimated:[],manualExcluded:[],unavailable:[{trade:grossOnlyTrade,presentation:{}}],overlapExcluded:[{trade:overlapTrade,presentation:{}}]}},
+      }),
       financialDisplayViewNotice: () => '',
       financialCoverageIssueText: () => '',
       financialCoverageSnapshotText: () => '',
-      FxRates: { toUSD: value => value },
       ASSET_LABELS: {},
-      signedMoney: (value, symbol) => `${Number(value) < 0 ? '-' : Number(value) > 0 ? '+' : ''}${symbol}${Math.abs(Number(value)).toFixed(0)}`,
+      signedMoney: (value, symbol) => value===null?'—':`${value<0?'-':value>0?'+':''}${symbol}${Math.abs(value).toFixed(2)}`,
     },
     '{renderHeatmap}',
   );
   heatmapGroup.renderHeatmap();
-  const groupLabel = groupDocument.getElementById('hm-grid-wrap').children[0];
+  const groupLabel = groupDocument.getElementById('hm-grid-wrap').children.find(el=>el.className==='hm-group-label');
   assertNoExecutablePayload(groupLabel?.innerHTML, 'Heatmap group renderer');
+  const heatmapStats=groupDocument.getElementById('hm-stats').innerHTML;
+  if (!/Gross win rate<\/div><div[^>]*>50%<\/div>/.test(heatmapStats) || !/Mixed provisional<\/div><div[^>]*>-₹31\.40<\/div>/.test(heatmapStats) || heatValues.length!==1 || heatValues[0]!==-31.4) failures.push('Heatmap gross win rate or net heat values lost their account/close-date or fee basis');
 } catch (error) {
   failures.push(`Heatmap XSS fixture failed: ${error.message}`);
 }
@@ -3214,9 +3231,10 @@ if (!coachingFunctions) {
   let coachingDegraded = false;
   const coachingContext = {
     tradesForContext: () => [
-      { date: '2026-08-01', entryTime: '09:30', pnl: 120, accountId: 'acct_1', strategy: 'Breakout', emotion: 'Calm' },
-      { date: '2026-08-02', entryTime: '13:15', pnl: -50, accountId: 'acct_1', strategy: 'Pullback', emotion: 'Anxious' },
+      { date: '2026-08-01', entryTime: '09:30', pnl: 120, gross: 120, accountId: 'acct_1', strategy: 'Breakout', emotion: 'Calm' },
+      { date: '2026-08-02', entryTime: '13:15', pnl: -50, gross: 52, accountId: 'acct_1', strategy: 'Pullback', emotion: 'Anxious' },
       { date: '2026-08-03', entryTime: '09:45', pnl: 80, accountId: 'acct_1', strategy: 'Breakout', emotion: 'Calm' },
+      { date: '2026-08-04', entryTime: '09:55', gross: -10, accountId: 'acct_1', strategy: 'Breakout', emotion: 'Calm' },
     ],
     activePageAcct: { analytics: 'all' },
     FxRates: { toUSD: amount => amount },
@@ -3231,18 +3249,19 @@ if (!coachingFunctions) {
     financialCoverageForTrades: () => ({ overallComplete: true, conversionUnavailableCount: 0 }),
     financialCoverageIssueText: coverage => coverage.overallComplete ? '' : 'one broker value is unavailable',
     financialScopeForTrades: source => ({ included: source.map(trade => ({ trade, presentation: { amount:Number(trade.pnl) } })) }),
+    closedTradeGrossOutcomes: source => new Map(source.filter(trade => Number.isFinite(trade.gross)).map(trade => [trade, trade.gross])),
     financialDisplayViewForTrades: source => ({
       degraded: coachingDegraded,
       estimatedCount: coachingDegraded ? 1 : 0,
       conversionUnavailableCount: 0,
       coverage: { overallComplete: !coachingDegraded },
-      closedRows: source.map(trade => ({ trade, displayPnl: Number(trade.pnl), financialDisplayKind: coachingDegraded ? 'estimated_gross' : 'manual_reported' })),
+      closedRows: source.filter(trade => Number.isFinite(trade.pnl)).map(trade => ({ trade, displayPnl: trade.pnl, financialDisplayKind: coachingDegraded ? 'estimated_net' : 'manual_reported' })),
     }),
     financialDisplayViewNotice: () => 'Exact broker Overall P&L remains withheld; mixed provisional values are shown.',
   };
   vm.createContext(coachingContext);
   try {
-    vm.runInContext(`${coachingFunctions}
+    vm.runInContext(`${sourceBetween('function summarizeGrossOutcomes', 'function ctraderFinancialPendingState')}\n${coachingFunctions}
       globalThis.reports = ['edge','time','behaviour','setup','drawdown','montecarlo'].map(buildLocalCoachingReport);
       globalThis.repeatReport = buildLocalCoachingReport('edge');`, coachingContext);
     if (coachingContext.reports.some(report => typeof report !== 'string' || !report.includes('## KEY INSIGHT'))) {
@@ -3251,6 +3270,7 @@ if (!coachingFunctions) {
     if (coachingContext.reports[0] !== coachingContext.repeatReport) {
       failures.push('Local coaching report generation is not deterministic');
     }
+    if (!/Gross win rate: 67% across 3 trades before fees[\s\S]*net P&L is \+\$150/.test(coachingContext.reports[0]) || !/Pullback: 100% gross win rate[\s\S]*-\$50 net P&L/.test(coachingContext.reports[3])) failures.push('Coaching report did not separate overall or grouped gross win rates from net money');
     coachingDegraded = true;
     vm.runInContext(`globalThis.incompleteReport=buildLocalCoachingReport('edge');`, coachingContext);
     if (!/mixed provisional[\s\S]*exact broker Overall P&L remains withheld/i.test(coachingContext.incompleteReport)) failures.push('Local coaching report did not label degraded metrics while keeping exact Overall withheld');
@@ -3922,16 +3942,19 @@ if (recoveredJournal?.notes !== 'committed despite lost response' || laterJourna
 
 try {
   const exactBreakdownSource = sourceBetween('function cTraderExactPnlBreakdown', 'function cTraderProviderMoney');
-  const outcomeFilterSource = sourceBetween('function closedTradeNetOutcomes', 'function setDashQuickFilter');
+  const outcomeFilterSource = sourceBetween('function getBaseFilteredTrades', 'function setDashQuickFilter');
+  const dashboardMetricsSource = sourceBetween('function updateMetrics', 'function acctTagCell');
+  const dashboardMoneySource = sourceBetween('function signedMoney', 'function analyticsWeekKey');
   const vpsState = { connections: [], statuses: new Map(), live: { reviews: new Map(), errors: new Map(), loading: new Set() } };
   const loadedTrades = [],filterFields = { 'j-result': { value:'' }, 'dash-qf-pills':{}, 'journal-qf-pills':{} };
   const { exports: financial } = evaluateSecurityFixture(
-    `${positionSemanticsSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${exactBreakdownSource}\n${outcomeFilterSource}`,
+    `${positionSemanticsSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${exactBreakdownSource}\n${outcomeFilterSource}\n${dashboardMetricsSource}\n${dashboardMoneySource}`,
     {
       vpsCtraderState: vpsState,
       trades: loadedTrades, tradesForContext: () => loadedTrades,
       activePageAcct: { dashboard:'kite-inr', journal:'kite-inr' },
       document: { getElementById: id => filterFields[id] },
+      acctName: () => 'Zerodha',
       S: { brokerAccountMap: {} },
       mappedAccountForCTraderConnection: connection => String(connection?.mappedAccountId || ''),
       acctCur: id => id === 'kite-inr' ? '₹' : '$',
@@ -3940,7 +3963,7 @@ try {
       isRealIsoDate: value => /^\d{4}-\d{2}-\d{2}$/.test(String(value)),
       tradeJournalDate: trade => String(trade?.date || '').slice(0, 10),
     },
-    '{tradeFinancialPresentation,financialScopeForTrades,financialPresentationLedgerForTrades,financialCoverageForTrades,financialCoverageIssueText,financialDisplayViewForTrades,financialDisplayViewNotice,cTraderExactPnlBreakdown,closedTradeNetOutcomes,applyQuickFilter,getBaseFilteredTrades,renderQuickFilterPills}',
+    '{tradeFinancialPresentation,financialScopeForTrades,financialPresentationLedgerForTrades,financialCoverageForTrades,financialCoverageIssueText,financialDisplayViewForTrades,financialDisplayViewNotice,cTraderExactPnlBreakdown,closedTradeGrossOutcomes,summarizeGrossOutcomes,applyQuickFilter,getBaseFilteredTrades,renderQuickFilterPills,updateMetrics}',
   );
   const baseExact = {
     id: 'provider-exact', accountId: 'broker-account', source: 'ctrader', symbol: 'XAUUSD', pnl: 12.5, isOpen: false,
@@ -3978,14 +4001,24 @@ try {
   loadedTrades.push(kiteTrade,kiteGross,kiteOpen,kiteCsv,legacyCsv,matchedCsv,distinctCsv);
   const overlapScope=financial.financialScopeForTrades([legacyCsv,matchedCsv,distinctCsv,{...matchedCsv,accountId:'other'}]);
   if (overlapScope.overlapExcluded.map(row=>row.overlap).join(',') !== 'possible,matched' || overlapScope.included.length!==2) failures.push('Zerodha CSV overlap failed to protect filtered totals or isolated accounts/distinct fills');
-  const kiteOutcomes=financial.closedTradeNetOutcomes('dashboard');
-  if (financial.applyQuickFilter(loadedTrades,'Winners','dashboard',kiteOutcomes).map(row=>row.id).join(',') !== 'kite-round-trip,kite-csv' || financial.applyQuickFilter(loadedTrades,'Losers','dashboard',kiteOutcomes)[0]?.id !== distinctCsv.id || financial.applyQuickFilter(loadedTrades,'Closed').length !== 6) failures.push('Dashboard result filters omitted valid estimated net or counted gross/open/overlapping rows as outcomes');
+  const kiteOutcomes=financial.closedTradeGrossOutcomes(loadedTrades);
+  if (financial.applyQuickFilter(loadedTrades,'Winners','dashboard',kiteOutcomes).map(row=>row.id).join(',') !== 'kite-round-trip,kite-gross,kite-csv' || financial.applyQuickFilter(loadedTrades,'Losers','dashboard',kiteOutcomes)[0]?.id !== distinctCsv.id || financial.applyQuickFilter(loadedTrades,'Closed').length !== 6) failures.push('Dashboard result filters omitted known gross with unknown fees or counted open/overlapping rows as outcomes');
   filterFields['j-result'].value='win';
-  if (financial.getBaseFilteredTrades('journal','','','','j-result').map(row=>row.id).join(',') !== 'kite-round-trip,kite-csv') failures.push('Journal result dropdown disagreed with Dashboard winners');
+  if (financial.getBaseFilteredTrades('journal','','','','j-result').map(row=>row.id).join(',') !== 'kite-round-trip,kite-gross,kite-csv') failures.push('Journal result dropdown disagreed with gross Dashboard winners');
   filterFields['j-result'].value='loss';
   if (financial.getBaseFilteredTrades('journal','','','','j-result')[0]?.id!==distinctCsv.id) failures.push('Journal result dropdown disagreed with Dashboard losers');
   for (const page of ['dash','journal']) financial.renderQuickFilterPills(page,loadedTrades,'',kiteOutcomes);
-  if (!/Closed <span class="qf-count">6/.test(filterFields['dash-qf-pills'].innerHTML) || !/Winners <span class="qf-count">2/.test(filterFields['journal-qf-pills'].innerHTML)) failures.push('Result pill counts disagreed with actual result filters');
+  if (!/Closed <span class="qf-count">6/.test(filterFields['dash-qf-pills'].innerHTML) || !/Winners <span class="qf-count">3/.test(filterFields['journal-qf-pills'].innerHTML)) failures.push('Result pill counts disagreed with actual gross result filters');
+  loadedTrades.length=0;
+  const feeFlip={...kiteTrade,id:'fee-flip',brokerData:{...kiteTrade.brokerData,grossProfit:'52.00',feesAndCharges:'-83.40',estimatedNetPnl:'-31.40',realizedEvents:[]}};
+  const even={...feeFlip,id:'break-even',brokerData:{...feeFlip.brokerData,grossProfit:'0.00',estimatedNetPnl:'-83.40'}};
+  const netOnly={...baseExact,id:'net-only',brokerData:{...baseExact.brokerData,pnlMethod:'provider_explicit_net_cents',pnlComponentsCoverage:{}}};
+  const grossSummary=financial.summarizeGrossOutcomes(financial.closedTradeGrossOutcomes([feeFlip,even,netOnly,{...feeFlip,deleted:true}]).values());
+  if(grossSummary.wins!==1||grossSummary.losses!==0||grossSummary.breakeven!==1||grossSummary.closed!==2||grossSummary.rate!==50)failures.push('Gross rate mistook fees for a loss, or included a net-only or deleted row');
+  loadedTrades.push(feeFlip);
+  for(const id of ['m-pnl','m-wr','m-wr-sub','m-total','m-open-sub','m-avgw','m-avgl','m-pf','equity-sub'])filterFields[id]={};
+  financial.updateMetrics();
+  if(filterFields['m-wr'].textContent!=='100%'||filterFields['m-pnl'].textContent!=='-₹31.40'||filterFields['m-avgw'].textContent!=='—'||filterFields['m-avgl'].textContent!=='₹31')failures.push('Dashboard did not keep a before-fee win separate from a net-negative trade');
   loadedTrades.length=0;
   if (exactPresentation?.kind !== 'broker_exact_net' || !exactPresentation?.breakdown || exactPresentation.breakdown.net !== '12.50') failures.push('Complete provider close-detail net/breakdown was not accepted canonically');
   for (const method of ['provider_explicit_net_cents', 'provider_mixed_exact_money']) {
@@ -4139,21 +4172,31 @@ try {
 
 try {
   const djStatsSource = sourceBetween('function djDayStats', '/* Format date nicely */');
+  const djOutcomeSource = sourceBetween('function closedTradeGrossOutcomes', 'function ctraderFinancialPendingState');
+  const closeDateSource = sourceBetween('function financialPresentationDate', 'function calculatedGrossLedgerEvents');
+  const usdTrade={id:'usd',date:'2026-08-17',currency:'USD',isOpen:false,gross:10};
+  const missingFx={id:'unsupported',date:'2026-08-17',currency:'XYZ',isOpen:false,gross:-9};
+  const closedKite={id:'fee-flip',date:'2026-08-16',exitAt:'2026-08-16T20:05:00Z',brokerData:{providerTradeDateTimeZone:'Asia/Kolkata'},isOpen:false,gross:52};
+  const grossOnly={id:'gross-only',date:'2026-08-17',exitDate:'2026-08-18',isOpen:false,gross:7};
+  const openKite={id:'open',date:'2026-08-17',isOpen:true,gross:-30};
   const { exports: djStats } = evaluateSecurityFixture(
-    djStatsSource,
+    `${positionSemanticsSource}\n${dateValidationSource}\n${closeDateSource}\n${djOutcomeSource}\n${djStatsSource}`,
     {
-      trades: [
-        { id: 'usd', date: '2026-08-17', currency: 'USD' },
-        { id: 'unsupported', date: '2026-08-17', currency: 'XYZ' },
-      ],
+      trades:[usdTrade,missingFx,closedKite,grossOnly,openKite],
       financialDisplayViewForTrades: () => ({
-        analysisLedger: [{ id: 'usd', ledgerDate: '2026-08-17', ledgerPnl: 10, displayPnl: 10, financialIsEstimate: false, financialKind: 'manual_reported', currency: 'USD' }],
-        coverage: { overallComplete: false, overallNet: null, overallIncompleteCount: 1 },
+        analysisLedger:[
+          {...usdTrade,ledgerDate:'2026-08-17',ledgerPnl:10,displayPnl:10,financialIsEstimate:false,financialKind:'manual_reported'},
+          {...closedKite,ledgerDate:'2026-08-16',ledgerPnl:-4,displayPnl:-4,financialIsEstimate:true,financialKind:'estimated_net'},
+          {...closedKite,ledgerDate:'2026-08-17',ledgerPnl:-13,displayPnl:-13,financialIsEstimate:true,financialKind:'estimated_net'},
+          {...closedKite,ledgerDate:'2026-08-17',ledgerPnl:-14.4,displayPnl:-14.4,financialIsEstimate:true,financialKind:'estimated_net'},
+        ],
+        coverage:{overallComplete:false,overallNet:null,overallIncompleteCount:1,scope:{included:[usdTrade,missingFx,openKite].map(trade=>({trade,presentation:{}})),estimated:[{trade:closedKite,presentation:{}}],manualExcluded:[],unavailable:[{trade:grossOnly,presentation:{}}]}},
         degraded: true,
         conversionUnavailableCount: 1,
         analysisLabel: 'Available provisional subtotal',
       }),
-      financialPresentationDate: (instant, timeZone, fallback) => fallback || null,
+      tradeGrossPnlPresentation: trade => ({amount:trade.gross}),
+      isKiteCsvTrade: () => false,
       tradeJournalDate: trade => trade?.date || '',
       financialDisplayViewNotice: () => 'Exact broker Overall P&L remains withheld; one conversion is unavailable.',
       financialCoverageSnapshotText: () => '',
@@ -4161,9 +4204,11 @@ try {
     '{djDayStats}',
   );
   const stats = djStats.djDayStats('2026-08-17');
-  if (!stats.incomplete || stats.unavailableCount < 1 || stats.net !== 10 || stats.wr !== 100 || stats.best?.id !== 'usd' || stats.count !== 2 || !/Exact broker Overall P&L remains withheld/.test(stats.issue)) failures.push('Daily Journal did not expose a labelled available subtotal while preserving conversion incompleteness');
-  requireMatch(app, /renderDashboardInsights\(allEquityRows,closed,displayC,palette,view\)/, 'dashboard insight charts consume the full shared provisional ledger independently of the equity range');
-  requireMatch(app, /const completedPnlVals = completed\.map\(pnlInDisplay\)\.filter\(Number\.isFinite\)/, 'dashboard outcome cards consume valued provisional outcomes');
+  if (!stats.incomplete || stats.unavailableCount<1 || Math.abs(stats.net-(-17.4))>1e-9 || stats.wr!==67 || stats.best?.id!=='usd' || stats.count!==4 || !/Exact broker Overall P&L remains withheld/.test(stats.issue)) failures.push('Daily Journal mixed gross outcomes with net P&L, counted repeated close events, or excluded gross by conversion coverage');
+  const previousDay=djStats.djDayStats('2026-08-16'), nextDay=djStats.djDayStats('2026-08-18');
+  if (previousDay.net!==-4 || previousDay.wr!==null || nextDay.net!==null || nextDay.wr!==100) failures.push('Daily Journal gross win rate used entry/partial-event dates or dropped a gross-only close');
+  requireMatch(app, /renderDashboardInsights\(allEquityRows,grossOutcomes,displayC,palette,view\)/, 'dashboard insights use the full net ledger and gross outcomes independently of the equity range');
+  requireMatch(app, /const completedPnlVals = view\.closedRows\.map\(row=>row\.displayPnl\)\.filter\(Number\.isFinite\)/, 'dashboard monetary averages and profit factor keep the existing net basis');
   rejectMatch(app, /dashboard-financial-summary|renderDashboardFinancialSummary/, 'dashboard financial-breakdown strip remains removed while provisional views render');
 } catch (error) {
   failures.push(`Financial conversion fail-closed fixture failed: ${error.message}`);

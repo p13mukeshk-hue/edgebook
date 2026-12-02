@@ -1381,10 +1381,10 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
         <div id="dash-acct-tabs" class="acct-tabs"></div>
         <div class="metrics-row">
           <div class="metric-card accent" id="widget-netpnl" tabindex="0"><div class="mc-label" id="m-pnl-label">Net P&amp;L</div><div class="mc-value neu" id="m-pnl">$0</div><div class="mc-change" id="m-pnl-change" hidden></div></div>
-          <div class="metric-card" id="widget-winrate"><div class="mc-label">Win Rate</div><div class="mc-value neu" id="m-wr">—</div><div class="mc-change" id="m-wr-sub">closed trades</div></div>
+          <div class="metric-card" id="widget-winrate" title="Wins divided by completed trades with known gross P&amp;L, before charges. Break-even trades count in the sample."><div class="mc-label">Win Rate</div><div class="mc-value neu" id="m-wr">—</div><div class="mc-change" id="m-wr-sub">before fees</div></div>
           <div class="metric-card" id="widget-total"><div class="mc-label">Total Trades</div><div class="mc-value neu" id="m-total">0</div><div class="mc-change" id="m-open-sub">0 open</div></div>
-          <div class="metric-card" id="widget-avgwin"><div class="mc-label">Avg Win</div><div class="mc-value pos" id="m-avgw">—</div><div class="mc-change">per winning trade</div></div>
-          <div class="metric-card" id="widget-avgloss"><div class="mc-label">Avg Loss</div><div class="mc-value neg" id="m-avgl">—</div><div class="mc-change">per losing trade</div></div>
+          <div class="metric-card" id="widget-avgwin"><div class="mc-label">Avg Win</div><div class="mc-value pos" id="m-avgw">—</div><div class="mc-change">per net-positive trade</div></div>
+          <div class="metric-card" id="widget-avgloss"><div class="mc-label">Avg Loss</div><div class="mc-value neg" id="m-avgl">—</div><div class="mc-change">per net-negative trade</div></div>
           <div class="metric-card" id="widget-pf"><div class="mc-label">Profit Factor</div><div class="mc-value neu" id="m-pf">—</div><div class="mc-change">gross win / gross loss</div></div>
         </div>
         <div class="charts-row">
@@ -1424,7 +1424,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
             <section class="insight-mini-card insight-ring-card">
               <div class="insight-mini-head"><div><div class="insight-mini-title">Outcome Mix</div><div class="insight-mini-sub">Wins · losses · break-even</div></div></div>
               <div class="insight-ring-layout">
-                <div class="insight-ring-wrap"><canvas id="outcome-chart" role="img" aria-label="Win loss and break-even trade distribution"></canvas><div class="insight-ring-center"><span class="insight-ring-value" id="outcome-rate">—</span><span class="insight-ring-label">Win rate</span></div><div class="insight-empty" id="outcome-empty">No completed outcomes yet.</div></div>
+                <div class="insight-ring-wrap"><canvas id="outcome-chart" role="img" aria-label="Win, loss and break-even outcomes before fees"></canvas><div class="insight-ring-center"><span class="insight-ring-value" id="outcome-rate">—</span><span class="insight-ring-label">Gross win rate</span></div><div class="insight-empty" id="outcome-empty">No known gross outcomes yet.</div></div>
                 <div class="insight-legend" id="outcome-legend"></div>
               </div>
             </section>
@@ -1471,7 +1471,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
                 <input class="search-input" id="j-search" placeholder="Search…" oninput="journalPage=1;renderFullJournal()">
                 <select class="filter-select" id="j-asset" onchange="journalPage=1;renderFullJournal()"><option value="">All assets</option><option value="eq">Equities</option><option value="cx">Crypto</option><option value="fx">Forex</option><option value="cm">Commodities</option><option value="ix">Index</option><option value="fo">F&amp;O</option></select>
                 <select class="filter-select" id="j-dir" onchange="journalPage=1;renderFullJournal()"><option value="">All directions</option><option value="Long">Long</option><option value="Short">Short</option></select>
-                <select class="filter-select" id="j-result" onchange="journalPage=1;renderFullJournal()"><option value="">All results</option><option value="win">Wins</option><option value="loss">Losses</option><option value="open">Open</option></select>
+                <select class="filter-select" id="j-result" onchange="journalPage=1;renderFullJournal()"><option value="">All results</option><option value="win">Wins (gross)</option><option value="loss">Losses (gross)</option><option value="open">Open</option></select>
                 <button class="topbar-btn" onclick="openImportCSV()"><i class="fa-solid fa-file-arrow-up"></i> Import CSV</button>
                 <button class="topbar-btn" onclick="exportExcel()"><i class="fa-solid fa-file-excel"></i> Export detailed Excel</button>
                 <button class="topbar-btn" onclick="exportCSV()" title="Legacy flat export"><i class="fa-solid fa-download"></i> CSV</button>
@@ -1555,7 +1555,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
                   <button class="a-info-btn" aria-label="What is Edge Score">?</button>
                   <div class="a-tooltip">
                     <div class="a-tooltip-title">What is Edge Score?</div>
-                    <div class="a-tooltip-body">A transparent 0–100 diagnostic combining win rate, realised reward:risk, strategy-tag coverage, calm-state win rate when available, and the share of profitable weeks. Missing optional inputs are excluded rather than scored as zero.</div>
+                    <div class="a-tooltip-body">A transparent 0–100 diagnostic combining gross win rate before fees, realised net reward:risk, strategy-tag coverage, calm-state gross win rate when available, and the share of net-profitable weeks. Missing inputs are excluded rather than scored as zero.</div>
                     <div class="a-tooltip-action">Use this as a journaling diagnostic, not proof of a statistically durable edge.</div>
                   </div>
                 </div>
@@ -1630,7 +1630,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
                   <button class="a-info-btn" aria-label="What is Setup quality">?</button>
                   <div class="a-tooltip">
                     <div class="a-tooltip-title">What is Setup quality?</div>
-                    <div class="a-tooltip-body">Ranks every strategy/setup you trade by expectancy — the average amount you make per trade on that setup. Combines win rate and average win/loss size into one number. Positive = profitable setup. Negative = losing setup.</div>
+                    <div class="a-tooltip-body">Shows each setup’s gross win rate before fees and ranks setups by net expectancy, the average P&amp;L after fees for trades with an available net result.</div>
                     <div class="a-tooltip-action">🎯 Scale up setups with positive expectancy. Pause or study setups with negative expectancy.</div>
                   </div>
                 </div>
@@ -7679,6 +7679,28 @@ function financialScopeForTrades(source){
   });
   return {brokerAccounts,included,estimated,manualExcluded,unavailable,overlapExcluded};
 }
+function closedTradeGrossOutcomes(source,scope=financialScopeForTrades(source)){
+  const outcomes=new Map();
+  // The net ledger withholds gross-only rows, but they still have valid outcomes.
+  for(const {trade,presentation} of [...scope.included,...scope.estimated,...scope.manualExcluded,...scope.unavailable]){
+    if(trade.deleted||trade.deletedAt||tradeIsOpen(trade))continue;
+    const gross=tradeGrossPnlPresentation(trade,presentation)?.amount;
+    // Only the sign matters. Missing FX or charges never change eligibility.
+    if(Number.isFinite(gross))outcomes.set(trade,gross);
+  }
+  return outcomes;
+}
+function summarizeGrossOutcomes(values){
+  let wins=0,losses=0,breakeven=0;
+  for(const gross of values){
+    if(!Number.isFinite(gross))continue;
+    if(gross>0)wins++;
+    else if(gross<0)losses++;
+    else breakeven++;
+  }
+  const closed=wins+losses+breakeven;
+  return {wins,losses,breakeven,closed,rate:closed?Math.round(wins/closed*100):null};
+}
 function ctraderFinancialPendingState(source,{allAccounts=false,accountId=null}={}){
   const requested=accountId&&accountId!=='all'?String(accountId):null;
   const sourceAccounts=new Set(source.map(financialAccountKey));
@@ -8789,18 +8811,14 @@ function updateMetrics(){
   const isAll = pid==='all';
   const c = isAll ? '$' : acctCur(pid);
   const view=financialDisplayViewForTrades(src,{allAccounts:isAll,accountId:pid}),coverage=view.coverage;
-  const rows=view.analysisRows;
-  const pnlInDisplay = row => row.displayPnl;
-  const realized = rows;
-  const completed = rows.filter(row=>!tradeIsOpen(row.trade));
-  const realizedPnlVals = realized.map(pnlInDisplay).filter(Number.isFinite);
-  const completedPnlVals = completed.map(pnlInDisplay).filter(Number.isFinite);
+  const completedPnlVals = view.closedRows.map(row=>row.displayPnl).filter(Number.isFinite);
   const net = view.analysisNet;
-  const wins = completedPnlVals.filter(v=>v>0), losses = completedPnlVals.filter(v=>v<0);
-  const avgW = wins.length ? wins.reduce((a,v)=>a+v,0)/wins.length : null;
-  const avgL = losses.length ? losses.reduce((a,v)=>a+v,0)/losses.length : null;
-  const gw = wins.reduce((a,v)=>a+v,0), gl = Math.abs(losses.reduce((a,v)=>a+v,0));
-  const pf = gl>0 ? gw/gl : null;
+  const outcomes = summarizeGrossOutcomes(closedTradeGrossOutcomes(src,coverage.scope).values());
+  const netWins = completedPnlVals.filter(v=>v>0), netLosses = completedPnlVals.filter(v=>v<0);
+  const netGains = netWins.reduce((a,v)=>a+v,0), netLossTotal = Math.abs(netLosses.reduce((a,v)=>a+v,0));
+  const avgW = netWins.length ? netGains/netWins.length : null;
+  const avgL = netLosses.length ? netLossTotal/netLosses.length : null;
+  const pf = netLossTotal>0 ? netGains/netLossTotal : null;
   const open = src.filter(tradeIsOpen);
 
   const pnlEl=document.getElementById('m-pnl');
@@ -8814,12 +8832,12 @@ function updateMetrics(){
   if(pnlCard){pnlCard.title=pnlTooltip;pnlCard.setAttribute('aria-label',`Net P&L ${Number.isFinite(net)?signedMoney(net,c,coverage.moneyDigits):'unavailable'}. ${pnlTooltip}`);}
   pnlEl.title=pnlTooltip;
   const pnlChange=document.getElementById('m-pnl-change');if(pnlChange){pnlChange.textContent='';pnlChange.hidden=true;}
-  document.getElementById('m-wr').textContent=completedPnlVals.length?Math.round(wins.length/completedPnlVals.length*100)+'%':'—';
-  document.getElementById('m-wr-sub').textContent=completedPnlVals.length?`${wins.length} W / ${losses.length} L${view.degraded?' · mixed provisional outcomes':''}`:view.degraded?'No valued provisional outcomes':'closed-position outcomes';
+  document.getElementById('m-wr').textContent=outcomes.rate===null?'—':`${outcomes.rate}%`;
+  document.getElementById('m-wr-sub').textContent=outcomes.closed?`${outcomes.wins} W / ${outcomes.losses} L${outcomes.breakeven?` / ${outcomes.breakeven} BE`:''} · before fees`:'No known gross outcomes';
   document.getElementById('m-total').textContent=src.length;
   document.getElementById('m-open-sub').textContent=open.length+' open';
   document.getElementById('m-avgw').textContent=avgW!==null?'+'+c+avgW.toFixed(0):'—';
-  document.getElementById('m-avgl').textContent=avgL!==null?c+Math.abs(avgL).toFixed(0):'—';
+  document.getElementById('m-avgl').textContent=avgL!==null?c+avgL.toFixed(0):'—';
   document.getElementById('m-pf').textContent=pf!==null?pf.toFixed(2)+'x':'—';
   const ctx=activePageAcct['dashboard'];
   const equityNote = isAll ? 'All accounts · est. current-FX USD' : `P&L — ${acctName(ctx)}`;
@@ -9015,24 +9033,13 @@ function tradeRow(t,overlap=''){
   </tr>`;
 }
 
-function closedTradeNetOutcomes(page,scope=financialScopeForTrades(tradesForContext(page))){
-  const allAccounts=(activePageAcct[page]||'all')==='all';
-  const outcomes=new Map();
-  // Unreconciled journal values are eligible only as provisional, just as in the KPI.
-  for(const {trade,presentation} of [...scope.included,...scope.manualExcluded,...scope.estimated]){
-    if(tradeIsOpen(trade))continue;
-    const pnl=tradeFinancialAmount(trade,{allAccounts,amount:presentation.amount});
-    if(Number.isFinite(pnl))outcomes.set(trade,pnl);
-  }
-  return outcomes;
-}
-function getBaseFilteredTrades(page, searchId, assetId, dirId, resultId, netOutcomes){
+function getBaseFilteredTrades(page, searchId, assetId, dirId, resultId, grossOutcomes){
   const src=tradesForContext(page);
   const sq=(document.getElementById(searchId)?.value||'').toLowerCase();
   const af=document.getElementById(assetId)?.value||'';
   const df=document.getElementById(dirId)?.value||'';
   const rf=document.getElementById(resultId)?.value||'';
-  const outcomes=rf==='win'||rf==='loss'?(netOutcomes||closedTradeNetOutcomes(page)):null;
+  const outcomes=rf==='win'||rf==='loss'?(grossOutcomes||closedTradeGrossOutcomes(src)):null;
   const list=src.filter(t=>{
     if(af&&t.asset!==af) return false;
     if(df&&t.direction!==df) return false;
@@ -9055,9 +9062,9 @@ function getBaseFilteredTrades(page, searchId, assetId, dirId, resultId, netOutc
   });
   return list;
 }
-function applyQuickFilter(list, qf, page='dashboard', netOutcomes){
+function applyQuickFilter(list, qf, page='dashboard', grossOutcomes){
   if(!qf) return list;
-  const outcomes=qf==='Winners'||qf==='Losers'?(netOutcomes||closedTradeNetOutcomes(page)):null;
+  const outcomes=qf==='Winners'||qf==='Losers'?(grossOutcomes||closedTradeGrossOutcomes(tradesForContext(page))):null;
   return list.filter(t=>{
     if(qf==='Long')    return t.direction==='Long';
     if(qf==='Short')   return t.direction==='Short';
@@ -9091,7 +9098,7 @@ function renderQuickFilterPills(which, base, activeQf, outcomes){
   };
   const fn=which==='dash'?'setDashQuickFilter':'setJournalQuickFilter';
   el.innerHTML=QF_PILL_DEFS.map(p=>
-    `<button class="qf-pill${p.key===activeQf?' qf-active':''}"${p.key==='Winners'||p.key==='Losers'?' title="Based on net P&L"':''} onclick="${fn}('${p.key}')">${p.label} <span class="qf-count">${c[p.key]??0}</span></button>`
+    `<button class="qf-pill${p.key===activeQf?' qf-active':''}"${p.key==='Winners'||p.key==='Losers'?' title="Based on gross P&L, before fees"':''} onclick="${fn}('${p.key}')">${p.label} <span class="qf-count">${c[p.key]??0}</span></button>`
   ).join('');
 }
 function setDashQuickFilter(key){
@@ -9146,8 +9153,8 @@ let _rttTimer=null;
 function renderTradeTableDebounced(){ clearTimeout(_rttTimer); _rttTimer=setTimeout(renderTradeTable,120); }
 
 function renderTradeTable(){
-  const scope=financialScopeForTrades(tradesForContext('dashboard'));
-  const outcomes=closedTradeNetOutcomes('dashboard',scope);
+  const source=tradesForContext('dashboard'),scope=financialScopeForTrades(source);
+  const outcomes=closedTradeGrossOutcomes(source,scope);
   const base=getBaseFilteredTrades('dashboard','dash-search','dash-filter-asset','dash-filter-dir','');
   const filtered=applyQuickFilter(base,dashQuickFilter,'dashboard',outcomes);
   const wrap=document.getElementById('trade-table-wrap');
@@ -9164,8 +9171,8 @@ function renderTradeTable(){
   renderPagination(filtered.length,dashPage,PER_PAGE,'setDashPage','dash-pagination');
 }
 function renderFullJournal(){
-  const scope=financialScopeForTrades(tradesForContext('journal'));
-  const outcomes=closedTradeNetOutcomes('journal',scope);
+  const source=tradesForContext('journal'),scope=financialScopeForTrades(source);
+  const outcomes=closedTradeGrossOutcomes(source,scope);
   const base=getBaseFilteredTrades('journal','j-search','j-asset','j-dir','j-result',outcomes);
   const filtered=applyQuickFilter(base,journalQuickFilter,'journal',outcomes);
   const wrap=document.getElementById('full-journal-wrap');
@@ -9245,6 +9252,8 @@ function buildCoachingMetrics(){
   const allAccounts=accountId==='all';
   const symbol=allAccounts?'$':acctCur(accountId);
   const view=financialDisplayViewForTrades(source,{allAccounts,accountId}),coverage=view.coverage;
+  const grossOutcomes=closedTradeGrossOutcomes(source,coverage.scope);
+  const grossResults=summarizeGrossOutcomes(grossOutcomes.values());
   const closed=view.closedRows.map(row=>({...row.trade,_coachingPnl:row.displayPnl,_financialDisplayKind:row.financialDisplayKind})).sort(compareTradeChronology);
   const wins=closed.filter(trade=>trade._coachingPnl>0),losses=closed.filter(trade=>trade._coachingPnl<0);
   const grossWin=wins.reduce((sum,trade)=>sum+trade._coachingPnl,0);
@@ -9253,29 +9262,40 @@ function buildCoachingMetrics(){
   const avgWin=wins.length?grossWin/wins.length:0;
   const avgLoss=losses.length?grossLoss/losses.length:0;
   const strategies=new Map(),emotions=new Map(),timeBuckets=new Map();
-  const addGroup=(map,key,pnl)=>{const item=map.get(key)||{name:key,count:0,wins:0,pnl:0};item.count++;item.pnl+=pnl;if(pnl>0)item.wins++;map.set(key,item);};
-  for(const trade of closed){
-    if(trade.strategy)addGroup(strategies,coachingLabel(trade.strategy),trade._coachingPnl);
-    if(trade.emotion)addGroup(emotions,coachingLabel(String(trade.emotion).split(' ')[0]),trade._coachingPnl);
+  const addGroup=(map,key,value,isGross)=>{
+    const item=map.get(key)||{name:key,count:0,pnl:0,gross:[]};
+    if(isGross)item.gross.push(value);
+    else {item.count++;item.pnl+=value;}
+    map.set(key,item);
+  };
+  const groupTrade=(trade,value,isGross)=>{
+    if(trade.strategy)addGroup(strategies,coachingLabel(trade.strategy),value,isGross);
+    if(trade.emotion)addGroup(emotions,coachingLabel(String(trade.emotion).split(' ')[0]),value,isGross);
     const hour=Number.parseInt(String(trade.entryTime||trade.time||'').match(/^(\d{1,2})/)?.[1]||'',10);
     if(Number.isInteger(hour)&&hour>=0&&hour<=23){
       const bucket=hour<9?'Before 09:00':hour<12?'09:00–11:59':hour<16?'12:00–15:59':'16:00 or later';
-      addGroup(timeBuckets,bucket,trade._coachingPnl);
+      addGroup(timeBuckets,bucket,value,isGross);
     }
-  }
-  const rankGroups=map=>[...map.values()].map(item=>({...item,avg:item.pnl/item.count,winRate:Math.round(item.wins/item.count*100)})).sort((a,b)=>b.avg-a.avg||b.count-a.count||a.name.localeCompare(b.name));
+  };
+  for(const trade of closed)groupTrade(trade,trade._coachingPnl,false);
+  for(const [trade,gross] of grossOutcomes)groupTrade(trade,gross,true);
+  const rankGroups=map=>[...map.values()].filter(item=>item.count>0).map(({name,count,pnl,gross})=>{
+    const result=summarizeGrossOutcomes(gross);
+    return {name,count,pnl,avg:pnl/count,winRate:result.rate,grossCount:result.closed};
+  }).sort((a,b)=>b.avg-a.avg||b.count-a.count||a.name.localeCompare(b.name));
   const startingEquity=allAccounts?0:(Number(getAccount(accountId)?.size)||0);
   let equity=startingEquity,peak=equity,maxDrawdown=0,maxDrawdownPct=0,currentLossStreak=0,maxLossStreak=0;
   for(const trade of closed){
     equity+=trade._coachingPnl;peak=Math.max(peak,equity);const drawdown=Math.max(0,peak-equity);maxDrawdown=Math.max(maxDrawdown,drawdown);if(startingEquity>0&&peak>0)maxDrawdownPct=Math.max(maxDrawdownPct,drawdown/peak*100);
     currentLossStreak=trade._coachingPnl<0?currentLossStreak+1:0;maxLossStreak=Math.max(maxLossStreak,currentLossStreak);
   }
-  return {closed,n:closed.length,wins:wins.length,losses:losses.length,totalPnl,avgWin,avgLoss,winRate:closed.length?Math.round(wins.length/closed.length*100):0,rr:avgLoss?avgWin/avgLoss:avgWin>0?Infinity:null,profitFactor:grossLoss?grossWin/grossLoss:grossWin>0?Infinity:null,expectancy:closed.length?totalPnl/closed.length:0,maxDrawdown,maxDrawdownPct,maxLossStreak,strategies:rankGroups(strategies),emotions:rankGroups(emotions),timeBuckets:rankGroups(timeBuckets),symbol,allAccounts,financialIncomplete:view.degraded,financialIssue:financialDisplayViewNotice(view),conversionUnavailableCount:view.conversionUnavailableCount,estimatedCount:view.estimatedCount};
+  return {closed,n:closed.length,netLosses:losses.length,totalPnl,avgWin,avgLoss,winRate:grossResults.rate,grossCount:grossResults.closed,rr:avgLoss?avgWin/avgLoss:avgWin>0?Infinity:null,profitFactor:grossLoss?grossWin/grossLoss:grossWin>0?Infinity:null,expectancy:closed.length?totalPnl/closed.length:0,maxDrawdown,maxDrawdownPct,maxLossStreak,strategies:rankGroups(strategies),emotions:rankGroups(emotions),timeBuckets:rankGroups(timeBuckets),symbol,allAccounts,financialIncomplete:view.degraded,financialIssue:financialDisplayViewNotice(view),conversionUnavailableCount:view.conversionUnavailableCount,estimatedCount:view.estimatedCount};
 }
 function buildLocalCoachingReport(type){
   const m=buildCoachingMetrics();
+  const winRateText=result=>result.winRate===null?'gross win rate unavailable':`${result.winRate}% gross win rate (${result.grossCount} trade${result.grossCount===1?'':'s'} before fees)`;
   if(!m.n)return `## KEY INSIGHT
-No closed trades are available for this view, so Edgebook cannot calculate a reliable coaching signal yet.
+${m.grossCount?`The available trades show a ${winRateText(m)}. Net P&L is not available for the coaching analysis yet.`:'No valued closed trades are available for this view, so Edgebook cannot calculate a reliable coaching signal yet.'}
 ## WHAT IS MISSING
 Log closed trades with entry time, strategy and emotion tags. The report is calculated privately in your browser from those fields.
 ## 3 ACTIONS
@@ -9286,8 +9306,8 @@ Log closed trades with entry time, strategy and emotion tags. The report is calc
 The first useful directional signal normally appears after 20 consistently tagged trades.`;
   const money=value=>coachingMoney(value,m.symbol);
   const confidence=m.n>=100?'strong':m.n>=50?'moderate':m.n>=20?'early':'very early';
-  const provisional=m.financialIncomplete?` These are mixed provisional metrics${m.estimatedCount?` and include ${m.estimatedCount} estimated net outcome${m.estimatedCount===1?'':'s'}`:''}; exact broker Overall P&L remains withheld.`:'';
-  const baseInsight=`Across ${m.n} closed trades, win rate is ${m.winRate}%, expectancy is ${money(m.expectancy)} per trade and ${m.financialIncomplete?'mixed provisional':'net'} P&L is ${money(m.totalPnl)}. This is a ${confidence} sample.${provisional}`;
+  const provisional=m.financialIncomplete?` Monetary results are mixed provisional${m.estimatedCount?` and include ${m.estimatedCount} estimated net value${m.estimatedCount===1?'':'s'}`:''}; exact broker Overall P&L remains withheld.`:'';
+  const baseInsight=`Gross win rate: ${m.winRate===null?'unavailable':`${m.winRate}% across ${m.grossCount} trades before fees`}. Across ${m.n} trades with available net P&L, expectancy is ${money(m.expectancy)} per trade and ${m.financialIncomplete?'mixed provisional':'net'} P&L is ${money(m.totalPnl)}. This is a ${confidence} sample.${provisional}`;
   const bestStrategy=m.strategies[0],worstStrategy=m.strategies.at(-1);
   const bestEmotion=m.emotions[0],worstEmotion=m.emotions.at(-1);
   const bestTime=m.timeBuckets[0],worstTime=m.timeBuckets.at(-1);
@@ -9296,9 +9316,9 @@ The first useful directional signal normally appears after 20 consistently tagge
   if(type==='time')return `## KEY INSIGHT
 ${baseInsight} ${positiveTime?`${positiveTime.name} currently has the best positive average result at ${money(positiveTime.avg)} across ${positiveTime.count} trades.`:bestTime?'No tracked time window currently has positive expectancy.':'Entry times are not logged consistently enough to compare trading windows.'}
 ## GOLDEN WINDOW
-${positiveTime?`${positiveTime.name}: ${positiveTime.count} trades, ${positiveTime.winRate}% win rate, ${money(positiveTime.pnl)} total P&L.`:'No positively ranked time window is available.'}
+${positiveTime?`${positiveTime.name}: ${winRateText(positiveTime)}, ${money(positiveTime.pnl)} net P&L over ${positiveTime.count} valued trades.`:'No positively ranked time window is available.'}
 ## DANGER ZONES
-${worstTime?`${worstTime.name}: ${worstTime.count} trades, ${worstTime.winRate}% win rate, ${money(worstTime.pnl)} total P&L.`:'No reliable danger window is available.'}
+${worstTime?`${worstTime.name}: ${winRateText(worstTime)}, ${money(worstTime.pnl)} net P&L over ${worstTime.count} valued trades.`:'No reliable danger window is available.'}
 ## 3 ACTIONS
 1. Require at least 10 trades in a time window before changing size.
 2. Pause new entries in the weakest window if its expectancy remains negative.
@@ -9308,9 +9328,9 @@ Filtering a weak window helps only if the signal survives a larger sample; revie
   if(type==='behaviour')return `## KEY INSIGHT
 ${baseInsight} ${bestEmotion?`${bestEmotion.name} is the strongest logged emotional state at ${money(bestEmotion.avg)} per trade.`:'Emotion tags are not yet consistent enough for a behavioural comparison.'}
 ## EMOTIONAL PROFILE
-${bestEmotion?`${bestEmotion.name}: ${bestEmotion.count} trades, ${bestEmotion.winRate}% win rate, ${money(bestEmotion.pnl)} total P&L.`:'No tagged emotional profile is available.'}
+${bestEmotion?`${bestEmotion.name}: ${winRateText(bestEmotion)}, ${money(bestEmotion.pnl)} net P&L over ${bestEmotion.count} valued trades.`:'No tagged emotional profile is available.'}
 ## DESTRUCTIVE PATTERNS
-${worstEmotion?`${worstEmotion.name}: ${worstEmotion.count} trades, ${worstEmotion.winRate}% win rate, ${money(worstEmotion.pnl)} total P&L.`:'No negative emotional pattern is available.'}
+${worstEmotion?`${worstEmotion.name}: ${winRateText(worstEmotion)}, ${money(worstEmotion.pnl)} net P&L over ${worstEmotion.count} valued trades.`:'No negative emotional pattern is available.'}
 ## 3 ACTIONS
 1. Record the emotion before entering, not after seeing the result.
 2. Add a mandatory pause when the weakest state appears.
@@ -9320,9 +9340,9 @@ Treat emotional tags as observations, not labels. The goal is to identify repeat
   if(type==='setup')return `## KEY INSIGHT
 ${baseInsight} ${positiveStrategy?`${positiveStrategy.name} leads on average at ${money(positiveStrategy.avg)} per trade.`:bestStrategy?'No tagged setup currently has positive expectancy.':'Strategy tags are not yet consistent enough to rank setups.'}
 ## SETUPS TO SCALE
-${positiveStrategy?`${positiveStrategy.name}: ${positiveStrategy.count} trades, ${positiveStrategy.winRate}% win rate, ${money(positiveStrategy.pnl)} total P&L. Scale only after at least 20 examples.`:'No positively ranked setup is available; do not increase size from this sample.'}
+${positiveStrategy?`${positiveStrategy.name}: ${winRateText(positiveStrategy)}, ${money(positiveStrategy.pnl)} net P&L over ${positiveStrategy.count} valued trades. Scale only after at least 20 examples.`:'No positively ranked setup is available; do not increase size from this sample.'}
 ## SETUPS TO PAUSE
-${worstStrategy?`${worstStrategy.name}: ${worstStrategy.count} trades, ${worstStrategy.winRate}% win rate, ${money(worstStrategy.pnl)} total P&L.`:'No weak setup can be identified.'}
+${worstStrategy?`${worstStrategy.name}: ${winRateText(worstStrategy)}, ${money(worstStrategy.pnl)} net P&L over ${worstStrategy.count} valued trades.`:'No weak setup can be identified.'}
 ## 3 ACTIONS
 1. Use one stable setup name per playbook pattern.
 2. Review screenshots from the weakest setup before taking it again.
@@ -9332,7 +9352,7 @@ Fewer consistently defined setups produce cleaner evidence than many overlapping
   if(type==='drawdown')return `## KEY INSIGHT
 ${baseInsight} The observed realised-P&L peak-to-trough drawdown is ${money(-m.maxDrawdown)}${m.maxDrawdownPct?` (${m.maxDrawdownPct.toFixed(1)}% journal starting-balance estimate)`:m.allAccounts?' (percentage omitted for All Accounts)':''}, with a maximum losing streak of ${m.maxLossStreak} trades.
 ## DRAWDOWN PATTERN
-The current record shows ${m.losses} losing trades and a worst consecutive run of ${m.maxLossStreak}. This describes the sample, not a guaranteed future limit.
+The current record shows ${m.netLosses} net-losing trades and a worst consecutive run of ${m.maxLossStreak}. This describes the sample, not a guaranteed future limit.
 ## EARLY WARNING SIGNS
 Watch for two consecutive rule-breaking losses, trading during the weakest time window, or repeating the weakest setup without a review.
 ## 3 ACTIONS
@@ -9482,7 +9502,7 @@ async function downloadAIReportPDF(){
 <div class="body">
 <div class="ins"><div class="il">Key insight</div><div class="it">${pdfEscape(keyInsight)}</div></div>
 <div class="stats">
-<div class="stat"><div class="sv2 pos">${winRate}%</div><div class="sl2">Win rate</div></div>
+<div class="stat"><div class="sv2 pos">${winRate===null?'N/A':`${winRate}%`}</div><div class="sl2">Gross win rate</div></div>
 <div class="stat"><div class="sv2 pos">${rrRatio}R</div><div class="sl2">Avg R:R</div></div>
 <div class="stat"><div class="sv2 neg">${pdfEscape(maxDDDisplay)}</div><div class="sl2">Max drawdown</div></div>
 <div class="stat"><div class="sv2">${n}</div><div class="sl2">Trades logged</div></div>
@@ -10183,18 +10203,19 @@ function analyticsWeekKey(dateValue){
   date.setUTCDate(date.getUTCDate()-weekday);
   return date.toISOString().slice(0,10);
 }
-function calculateEdgeDiagnostic(closed,toPnl){
+function calculateEdgeDiagnostic(closed,toPnl,grossOutcomes){
   const pnls=closed.map(toPnl).filter(Number.isFinite);
   const wins=pnls.filter(value=>value>0),losses=pnls.filter(value=>value<0);
-  const winRate=pnls.length?wins.length/pnls.length:0;
+  const gross=summarizeGrossOutcomes(grossOutcomes.values());
+  const winRate=gross.closed?gross.wins/gross.closed:null;
   const avgWin=wins.length?wins.reduce((sum,value)=>sum+value,0)/wins.length:0;
   const avgLoss=losses.length?Math.abs(losses.reduce((sum,value)=>sum+value,0)/losses.length):0;
   const rrRatio=avgWin>0&&avgLoss>0?avgWin/avgLoss:null;
   const rrScore=rrRatio===null?null:Math.min(rrRatio/3,1);
   const tagged=closed.filter(trade=>String(trade.strategy||'').trim()).length;
   const tagCoverage=closed.length?tagged/closed.length:0;
-  const calm=closed.filter(trade=>trade.emotion&&['😌','🎯','💪'].some(icon=>String(trade.emotion).includes(icon)));
-  const calmWR=calm.length?calm.filter(trade=>Number(toPnl(trade))>0).length/calm.length:null;
+  const calm=summarizeGrossOutcomes([...grossOutcomes].filter(([trade])=>trade.emotion&&['😌','🎯','💪'].some(icon=>String(trade.emotion).includes(icon))).map(([,amount])=>amount));
+  const calmWR=calm.closed?calm.wins/calm.closed:null;
   const weeks=new Map();
   for(const trade of closed){const week=analyticsWeekKey(trade.date);const pnl=toPnl(trade);if(week&&Number.isFinite(pnl))weeks.set(week,(weeks.get(week)||0)+pnl);}
   const consistency=weeks.size>=2?[...weeks.values()].filter(value=>value>0).length/weeks.size:null;
@@ -10208,6 +10229,23 @@ function calculateEdgeDiagnostic(closed,toPnl){
   const weight=parts.reduce((sum,part)=>sum+part.weight,0);
   const score=weight?Math.round(parts.reduce((sum,part)=>sum+part.score*part.weight,0)/weight*100):null;
   return {score,winRate,avgWin,avgLoss,rrRatio,rrScore,tagCoverage,calmWR,consistency,weeks:weeks.size};
+}
+function analyticsSetupStats(closed,toPnl,grossOutcomes){
+  const groups=new Map();
+  const add=(trade,value,isGross)=>{
+    const name=tradeSetupLabel(trade);
+    if(!name)return;
+    const row=groups.get(name)||{name,netCount:0,netTotal:0,gross:[]};
+    if(isGross)row.gross.push(value);
+    else {row.netCount++;row.netTotal+=value;}
+    groups.set(name,row);
+  };
+  closed.forEach(trade=>add(trade,toPnl(trade),false));
+  for(const [trade,value] of grossOutcomes)add(trade,value,true);
+  return [...groups.values()].map(({name,netCount,netTotal,gross})=>{
+    const outcome=summarizeGrossOutcomes(gross);
+    return {name,netCount,expectancy:netCount?netTotal/netCount:null,grossCount:outcome.closed,winRate:outcome.rate};
+  }).sort((left,right)=>(right.expectancy??-Infinity)-(left.expectancy??-Infinity)||left.name.localeCompare(right.name));
 }
 function calculateAnalyticsDrawdown(closed,toPnl,startingEquity=0){
   const ordered=[...closed].sort(compareTradeChronology);
@@ -10270,7 +10308,7 @@ function setDashboardInsightEmpty(name,isEmpty){
 function insightLegendHtml(rows){
   return rows.map(row=>`<div class="insight-legend-row"><span class="insight-legend-name"><span class="insight-legend-dot" style="background:${safeAccountColor(row.color)}"></span>${escapeHtml(row.label)}</span><span class="insight-legend-val">${escapeHtml(row.value)}</span></div>`).join('');
 }
-function renderDashboardInsights(ledgerRows,closed,displayC,palette,view){
+function renderDashboardInsights(ledgerRows,grossOutcomes,displayC,palette,view){
   ['asset','symbol','outcome','direction','day'].forEach(key=>{if(CH[key]){CH[key].destroy();CH[key]=null;}});
   const ledger=ledgerRows.filter(event=>Number.isFinite(event.displayPnl));
 
@@ -10287,10 +10325,9 @@ function renderDashboardInsights(ledgerRows,closed,displayC,palette,view){
     CH.symbol=new Chart(document.getElementById('symbol-chart'),{type:'bar',data:{labels:symbolRows.map(row=>row.symbol),datasets:[{data:symbolRows.map(row=>Number(row.pnl.toFixed(2))),backgroundColor:symbolRows.map(row=>row.pnl>=0?palette.positiveStrong:palette.negativeStrong),borderRadius:4,barThickness:9}]},options:{...CBO,indexAxis:'y',animation:{duration:320},plugins:{legend:{display:false},tooltip:{...dashboardTooltipOptions(palette),callbacks:{label:context=>` ${signedMoney(context.raw,displayC,2)}`}}},scales:{x:{beginAtZero:true,grid:{color:context=>Number(context.tick?.value)===0?palette.zeroGrid:palette.grid},ticks:{color:palette.tick,font:{size:9,weight:500},maxTicksLimit:4,callback:value=>equityMoneyTick(value,displayC)}},y:{grid:{display:false},ticks:{color:palette.tick,font:{size:9,weight:500},autoSkip:false}}}}});
   }
 
-  // Completed-trade outcomes; a doughnut is appropriate because these are counts.
-  const outcomes=closed.map(trade=>Number(trade._displayPnl)).filter(Number.isFinite);
-  const outcomeCounts=[outcomes.filter(value=>value>0).length,outcomes.filter(value=>value<0).length,outcomes.filter(value=>value===0).length];
-  const outcomeTotal=outcomeCounts.reduce((sum,value)=>sum+value,0),winRate=outcomeTotal?Math.round(outcomeCounts[0]/outcomeTotal*100):null;
+  // Before-fee results, independently of the signed net-P&L charts.
+  const {wins,losses,breakeven,closed:outcomeTotal,rate:winRate}=summarizeGrossOutcomes(grossOutcomes.values());
+  const outcomeCounts=[wins,losses,breakeven];
   setDashboardInsightEmpty('outcome',!outcomeTotal);
   document.getElementById('outcome-rate').textContent=winRate===null?'—':`${winRate}%`;
   document.getElementById('outcome-legend').innerHTML=insightLegendHtml([
@@ -10306,10 +10343,10 @@ function renderDashboardInsights(ledgerRows,closed,displayC,palette,view){
   const directionNames=['Long','Short'];
   const directionStats=Object.fromEntries(directionNames.map(name=>[name,{pnl:0,count:0,wins:0}]));
   ledger.forEach(event=>{const name=event.direction==='Short'?'Short':'Long';directionStats[name].pnl+=event.displayPnl;});
-  closed.forEach(trade=>{const name=trade.direction==='Short'?'Short':'Long',value=Number(trade._displayPnl);if(!Number.isFinite(value))return;directionStats[name].count++;if(value>0)directionStats[name].wins++;});
+  for(const [trade,gross] of grossOutcomes){const name=trade.direction==='Short'?'Short':'Long';directionStats[name].count++;if(gross>0)directionStats[name].wins++;}
   const hasDirection=ledger.length>0;
   setDashboardInsightEmpty('direction',!hasDirection);
-  document.getElementById('direction-summary').textContent=hasDirection?directionNames.map(name=>`${name} ${directionStats[name].count?Math.round(directionStats[name].wins/directionStats[name].count*100):0}% WR`).join(' · ')+(view?.degraded?' · provisional':''):'';
+  document.getElementById('direction-summary').textContent=grossOutcomes.size?directionNames.map(name=>`${name} ${directionStats[name].count?`${Math.round(directionStats[name].wins/directionStats[name].count*100)}%`:'—'} gross WR`).join(' · '):'';
   if(hasDirection){
     CH.direction=new Chart(document.getElementById('direction-chart'),{type:'bar',data:{labels:directionNames,datasets:[{data:directionNames.map(name=>Number(directionStats[name].pnl.toFixed(2))),backgroundColor:directionNames.map(name=>directionStats[name].pnl>=0?palette.positiveStrong:palette.negativeStrong),borderRadius:5,maxBarThickness:38}]},options:{...CBO,animation:{duration:320},plugins:{legend:{display:false},tooltip:{...dashboardTooltipOptions(palette),callbacks:{label:context=>` ${signedMoney(context.raw,displayC,2)} ${view?.degraded?'provisional':'realised'}`}}},scales:{x:{grid:{display:false},ticks:{color:palette.tick,font:{size:9,weight:500}}},y:{beginAtZero:true,grid:{color:context=>Number(context.tick?.value)===0?palette.zeroGrid:palette.grid},ticks:{color:palette.tick,font:{size:9,weight:500},maxTicksLimit:4,callback:value=>equityMoneyTick(value,displayC)}}}}});
   }
@@ -10342,7 +10379,7 @@ function renderCharts(){
   const palette=dashboardChartPalette();
 
   const view=financialDisplayViewForTrades(src,{allAccounts:isAll,accountId:pid}),coverage=view.coverage;
-  const closed=view.closedRows.map(row=>({...row.trade,_displayPnl:row.displayPnl,_financialDisplayKind:row.financialDisplayKind})).sort(compareTradeChronology);
+  const grossOutcomes=closedTradeGrossOutcomes(src,coverage.scope);
   const allEquityRows=[...view.analysisLedger].sort((left,right)=>{
     const byTime=String(left.realizedEvent?.executedAt||left.ledgerDate||'').localeCompare(String(right.realizedEvent?.executedAt||right.ledgerDate||''));
     return byTime||String(left.realizedEvent?.executionId||'').localeCompare(String(right.realizedEvent?.executionId||''));
@@ -10441,7 +10478,7 @@ function renderCharts(){
     }
   });
 
-  renderDashboardInsights(allEquityRows,closed,displayC,palette,view);
+  renderDashboardInsights(allEquityRows,grossOutcomes,displayC,palette,view);
 }
 
 function renderAnalyticsCharts(){
@@ -10449,6 +10486,7 @@ function renderAnalyticsCharts(){
   const isAll=pageAccount==='all';
   const dispC=isAll?'$':acctCur(pageAccount);
   const view=financialDisplayViewForTrades(src,{allAccounts:isAll,accountId:pageAccount}),coverage=view.coverage;
+  const grossOutcomes=closedTradeGrossOutcomes(src,coverage.scope);
   const toPnl=t=>Number(t?._analysisPnl);
   const closed=view.closedRows.map(row=>({...row.trade,_analysisPnl:row.displayPnl,_financialDisplayKind:row.financialDisplayKind})).sort(compareTradeChronology);
   const n=closed.length;
@@ -10458,7 +10496,7 @@ function renderAnalyticsCharts(){
     const notes=[];
     if(view.degraded)notes.push(`Mixed provisional analytics are shown from one best-available value per visible trade. ${financialDisplayViewNotice(view)}`);
     if(coverage.disconnectedConnectionCount)notes.push(financialCoverageSnapshotText(coverage));
-    if(view.estimatedCount)notes.push(`${view.estimatedCount} estimated net value${view.estimatedCount===1?' is':'s are'} included provisionally; disclosed fee assumptions may still change those outcomes.`);
+    if(view.estimatedCount)notes.push(`${view.estimatedCount} estimated net value${view.estimatedCount===1?' is':'s are'} included provisionally in monetary results; disclosed fee assumptions do not affect gross win rates.`);
     if(openRealizedTradeCount)notes.push(`${openRealizedTradeCount} still-open position${openRealizedTradeCount===1?' has':'s have'} exact realised partial-close P&L included in Overall/equity but excluded from these closed-position outcome statistics.`);
     if(isAll)notes.push('All-account money values use an estimated current-FX USD translation.');
     coverageEl.style.display=notes.length?'block':'none';coverageEl.textContent=notes.join(' ');
@@ -10472,7 +10510,7 @@ function renderAnalyticsCharts(){
   }
 
   // ── 1. EDGE SCORE ──
-  const edge=calculateEdgeDiagnostic(closed,toPnl);
+  const edge=calculateEdgeDiagnostic(closed,toPnl,grossOutcomes);
   const {winRate,rrRatio,rrScore,tagCoverage,calmWR,consistency}=edge;
   const scoreNum=edge.score;
   document.getElementById('edge-score-val').textContent=n>=5?scoreNum:'—';
@@ -10494,13 +10532,13 @@ function renderAnalyticsCharts(){
   const bd=document.getElementById('edge-breakdown');
   if(bd){
     const metrics=[
-      {label:'Win rate',val:Math.round(winRate*100),pct:winRate,col:'#1D9E75'},
+      {label:'Gross win rate',val:winRate===null?'N/A':Math.round(winRate*100)+'%',pct:winRate??0,col:'#1D9E75',gross:true},
       {label:'R:R quality',val:rrRatio===null?'N/A':rrRatio.toFixed(1)+'R',pct:rrScore??0,col:(rrScore??0)>0.5?'#1D9E75':'#EF9F27'},
       {label:'Setup tags',val:Math.round(tagCoverage*100)+'%',pct:tagCoverage,col:'#1D9E75'},
-      {label:'Calm WR',val:calmWR===null?'N/A':Math.round(calmWR*100)+'%',pct:calmWR??0,col:(calmWR??0)>0.5?'#1D9E75':'#EF9F27'},
+      {label:'Calm gross WR',val:calmWR===null?'N/A':Math.round(calmWR*100)+'%',pct:calmWR??0,col:(calmWR??0)>0.5?'#1D9E75':'#EF9F27',gross:true},
       {label:'Positive weeks',val:consistency===null?'N/A':Math.round(consistency*100)+'%',pct:consistency??0,col:(consistency??0)>0.5?'#1D9E75':'#EF9F27'},
     ];
-    bd.innerHTML=metrics.map(m=>`<div class="a-eb-row"><span class="a-eb-label">${m.label}</span><div class="a-eb-bar-wrap"><div class="a-eb-bar" style="width:${Math.round(m.pct*100)}%;background:${m.col}"></div></div><span class="a-eb-val">${n>=5?m.val:'—'}</span></div>`).join('');
+    bd.innerHTML=metrics.map(m=>`<div class="a-eb-row"><span class="a-eb-label">${m.label}</span><div class="a-eb-bar-wrap"><div class="a-eb-bar" style="width:${Math.round(m.pct*100)}%;background:${m.col}"></div></div><span class="a-eb-val">${n>=5||m.gross?m.val:'—'}</span></div>`).join('');
   }
 
   const ei=document.getElementById('edge-insight');
@@ -10573,7 +10611,7 @@ function renderAnalyticsCharts(){
     sorted.forEach((t,i)=>{
       if(i>0&&t.date===sorted[i-1].date&&toPnl(sorted[i-1])<0&&toPnl(t)<0){consecutiveLosses++;followingLossPnl+=toPnl(t);}
     });
-    if(consecutiveLosses>0) items.push({icon:'fa-arrow-trend-down',col:'rgba(226,75,74,0.12)',iconCol:'#E24B4A',title:'Back-to-back losses observed',desc:`${consecutiveLosses} same-day losses immediately followed another loss`,val:signedMoney(followingLossPnl/consecutiveLosses,dispC),neg:true});
+    if(consecutiveLosses>0) items.push({icon:'fa-arrow-trend-down',col:'rgba(226,75,74,0.12)',iconCol:'#E24B4A',title:'Back-to-back net losses observed',desc:`${consecutiveLosses} same-day net losses immediately followed another net loss`,val:signedMoney(followingLossPnl/consecutiveLosses,dispC),neg:true});
 
     // Calm vs anxious
     const calmPnl=closed.filter(t=>t.emotion&&['😌','🎯','💪'].some(e=>t.emotion.includes(e)));
@@ -10617,25 +10655,17 @@ function renderAnalyticsCharts(){
   setBadge('setup-badge',n,20,'Reliable');
   const setupWrap=document.getElementById('setup-table-wrap');
   if(setupWrap){
-    const sm={},sc={},sw={};
-    closed.filter(t=>tradeSetupLabel(t)).forEach(t=>{
-      const s=tradeSetupLabel(t);
-      sm[s]=(sm[s]||0)+toPnl(t); sc[s]=(sc[s]||0)+1;
-      if(toPnl(t)>0) sw[s]=(sw[s]||0)+1;
-    });
-    const sk=Object.keys(sm).sort((a,b)=>(sm[b]/sc[b])-(sm[a]/sc[a]));
-    if(!sk.length){ setupWrap.innerHTML='<div class="empty-state" style="padding:16px"><p>Add setup classifications to trades.</p></div>'; }
+    const setups=analyticsSetupStats(closed,toPnl,grossOutcomes);
+    if(!setups.length){ setupWrap.innerHTML='<div class="empty-state" style="padding:16px"><p>Add setup classifications to trades.</p></div>'; }
     else {
-      setupWrap.innerHTML=`<table class="a-setup-table"><thead><tr><th>Setup</th><th>Trades</th><th>Win rate</th><th>Expectancy</th></tr></thead><tbody>${sk.map(s=>{
-        const wr=sc[s]?Math.round((sw[s]||0)/sc[s]*100):0;
-        const exp=sm[s]/sc[s];
-        const wrCol=wr>=60?'#1D9E75':wr>=40?'#EF9F27':'#E24B4A';
-        return`<tr><td style="font-weight:500">${escapeHtml(s)}</td><td>${sc[s]}</td><td><div style="display:flex;align-items:center;gap:6px"><div style="width:${Math.round(wr*0.6)}px;height:5px;border-radius:3px;background:${wrCol}"></div><span style="color:${wrCol}">${wr}%</span></div></td><td class="${exp>=0?'pnl-pos':'pnl-neg'}">${escapeHtml(signedMoney(exp,dispC))}</td></tr>`;
+      setupWrap.innerHTML=`<table class="a-setup-table"><thead><tr><th>Setup</th><th title="Closed trades with available gross P&L">Trades</th><th>Gross win rate</th><th>Net expectancy</th></tr></thead><tbody>${setups.map(({name,netCount,expectancy:exp,grossCount,winRate:wr})=>{
+        const wrCol=wr===null?'var(--text3)':wr>=60?'#1D9E75':wr>=40?'#EF9F27':'#E24B4A';
+        return`<tr><td style="font-weight:500">${escapeHtml(name)}</td><td>${grossCount}</td><td><div style="display:flex;align-items:center;gap:6px"><div style="width:${Math.round((wr??0)*0.6)}px;height:5px;border-radius:3px;background:${wrCol}"></div><span style="color:${wrCol}">${wr===null?'—':`${wr}%`}</span></div></td><td title="${netCount} trades with available net P&L" class="${exp===null?'pnl-neu':exp>=0?'pnl-pos':'pnl-neg'}">${escapeHtml(signedMoney(exp,dispC))}</td></tr>`;
       }).join('')}</tbody></table>`;
       const si=document.getElementById('setup-insight');
       if(si){
-        const best=sk[0]; const worst=sk[sk.length-1];
-        si.textContent=`${best} has the highest observed average at ${signedMoney(sm[best]/sc[best],dispC)} across ${sc[best]} trade${sc[best]===1?'':'s'}. ${worst!==best&&sm[worst]/sc[worst]<0?`${worst} averages ${signedMoney(sm[worst]/sc[worst],dispC)} across ${sc[worst]} trades.`:''}`;
+        const valued=setups.filter(item=>item.netCount>0),best=valued[0],worst=valued.at(-1);
+        si.textContent=best?`${best.name} has the highest observed net average at ${signedMoney(best.expectancy,dispC)} across ${best.netCount} trade${best.netCount===1?'':'s'}. ${worst!==best&&worst.expectancy<0?`${worst.name} averages ${signedMoney(worst.expectancy,dispC)} across ${worst.netCount} trades.`:''}`:'Net expectancy is unavailable for these setups.';
       }
     }
   }
@@ -10650,7 +10680,7 @@ function renderAnalyticsCharts(){
     const recovery=drawdown.maxDepth===0?'—':drawdown.recoveryDays!==null?`${drawdown.recoveryDays}d`:'Not recovered';
     ddStats.innerHTML=[
       {v:n>=5?depth:'—',l:isAll?'Max realised-P&L drawdown · % unavailable':'Max drawdown · journal balance est.',col:drawdown.maxDepth?'var(--red)':'var(--text)'},
-      {v:n>=5?drawdown.maxLossStreak||'—':'—',l:'Max consec. losses',col:'var(--amber)'},
+      {v:n>=5?drawdown.maxLossStreak||'—':'—',l:'Max consec. net losses',col:'var(--amber)'},
       {v:n>=5?recovery:'—',l:'Observed recovery',col:drawdown.unrecovered?'var(--amber)':'var(--green)'},
     ].map(s=>`<div class="a-stat-card"><div class="a-stat-val" style="color:${s.col||'var(--text)'}">${s.v}</div><div class="a-stat-lbl">${s.l}</div></div>`).join('');
   }
@@ -11472,33 +11502,39 @@ function setHmSize(size, btn){
   renderHeatmap();
 }
 
-function hmFilteredTrades(){
-  const acctId = document.getElementById('hm-acct')?.value||'all';
-  const base = acctId==='all' ? [...trades] : trades.filter(t=>t.accountId===acctId);
-  const view=financialDisplayViewForTrades(base,{allAccounts:acctId==='all',accountId:acctId});
-  let src = view.analysisLedger.map((event,index)=>({
+function hmDateRangePredicate(now=new Date()){
+  if(hmRange==='today'){
+    const today=calendarIsoDate(now);
+    return date=>date===today;
+  }
+  if(hmRange==='week'){
+    const start=new Date(now);start.setDate(now.getDate()-now.getDay());
+    const weekStart=calendarIsoDate(start);
+    return date=>date>=weekStart;
+  }
+  if(hmRange==='month'){
+    const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+    return date=>typeof date==='string'&&date.startsWith(month);
+  }
+  if(hmRange==='custom'){
+    const from=document.getElementById('hm-from')?.value,to=document.getElementById('hm-to')?.value;
+    return date=>(!from||date>=from)&&(!to||date<=to);
+  }
+  return ()=>true;
+}
+
+function hmFilteredTrades(view,matchesDate=hmDateRangePredicate()){
+  if(!view){
+    const acctId=document.getElementById('hm-acct')?.value||'all';
+    const base=acctId==='all'?trades:trades.filter(t=>t.accountId===acctId);
+    view=financialDisplayViewForTrades(base,{allAccounts:acctId==='all',accountId:acctId});
+  }
+  return view.analysisLedger.map((event,index)=>({
     ...event,date:event.ledgerDate,pnl:event.ledgerPnl,
     _hmCellKey:`${String(event.recordId||event.id||event.externalTradeKey||'trade')}:${String(event.realizedEvent?.executionId||event.ledgerDate||index)}`,
     _hmRealizedCell:true,_hmWasOpen:tradeIsOpen(event),
     _hmFinancialPresentation:{kind:event.financialKind,amount:event.ledgerPnl,currency:tradePnlCurrency(event)||'',isEstimate:event.financialIsEstimate},
-  }));
-
-  const now  = new Date();
-  const todayStr = calendarIsoDate(now);
-  const weekStart = new Date(now); weekStart.setDate(now.getDate()-now.getDay());
-  const weekStr = calendarIsoDate(weekStart);
-  const monthStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-
-  if(hmRange==='today')  src = src.filter(t=>t.date===todayStr);
-  else if(hmRange==='week')  src = src.filter(t=>t.date>=weekStr);
-  else if(hmRange==='month') src = src.filter(t=>t.date&&t.date.startsWith(monthStr));
-  else if(hmRange==='custom'){
-    const from = document.getElementById('hm-from')?.value;
-    const to   = document.getElementById('hm-to')?.value;
-    if(from) src = src.filter(t=>t.date>=from);
-    if(to)   src = src.filter(t=>t.date<=to);
-  }
-  return src;
+  })).filter(t=>matchesDate(t.date));
 }
 
 function hmHeatClass(pnl, maxAbs){
@@ -11563,15 +11599,16 @@ function makeHmCell(t, maxAbs, heatPnl=(t?._hmFinancialPresentation||tradeFinanc
 function renderHeatmap(){
   stopDictation({quiet:true,immediate:true});
   buildHmAcctFilter();
-  const src = hmFilteredTrades();
-  const completed = src;
-  const verified = src.filter(t=>!t.financialIsEstimate);
-  const estimated=src.filter(t=>t.financialIsEstimate);
   const accountId=document.getElementById('hm-acct')?.value||'all';
   const isAll  = accountId==='all';
   const cs     = isAll ? '$' : acctCur(accountId);
   const basePositions=accountId==='all'?trades:trades.filter(t=>t.accountId===accountId);
   const view=financialDisplayViewForTrades(basePositions,{allAccounts:isAll,accountId}),coverage=view.coverage;
+  const matchesDate=hmDateRangePredicate();
+  const src=hmFilteredTrades(view,matchesDate);
+  const completed=src;
+  const verified=src.filter(t=>!t.financialIsEstimate);
+  const estimated=src.filter(t=>t.financialIsEstimate);
   const displayPnl=t=>Number.isFinite(Number(t.displayPnl))?Number(t.displayPnl):null;
   const completedProjected=completed.map(t=>({t,value:displayPnl(t)})),verifiedProjected=verified.map(t=>({t,value:displayPnl(t)})),estimatedProjected=estimated.map(t=>({t,value:displayPnl(t)}));
   const conversionUnavailableCount=completedProjected.filter(item=>!Number.isFinite(item.value)).length;
@@ -11583,12 +11620,15 @@ function renderHeatmap(){
 
   // Stats strip
   const net=verifiedValues.length?verifiedValues.reduce((sum,value)=>sum+value,0):null,gross=estimatedValues.length?estimatedValues.reduce((sum,value)=>sum+value,0):null,provisional=completedValues.length?completedValues.reduce((sum,value)=>sum+value,0):null;
-  const outcomeMap=new Map();completedProjected.filter(item=>Number.isFinite(item.value)).forEach(({t,value})=>{const key=String(t.recordId||t.id||t.externalTradeKey||t._hmCellKey);outcomeMap.set(key,(outcomeMap.get(key)||0)+value);});
-  const visibleOutcomes=[...outcomeMap.values()],wins=visibleOutcomes.filter(value=>value>0),wr=visibleOutcomes.length?Math.round(wins.length/visibleOutcomes.length*100):0;
+  const grossOutcomes=closedTradeGrossOutcomes(basePositions,coverage.scope);
+  const {rate:grossWinRate}=summarizeGrossOutcomes([...grossOutcomes].filter(([trade])=>{
+    const date=tradeFinancialCloseDate(trade);
+    return date&&matchesDate(date);
+  }).map(([,value])=>value));
 
   document.getElementById('hm-stats').innerHTML=[
     {label:'Realized closes',val:src.length,cls:''},
-    {label:view.degraded?'Provisional WR':'Closed-position WR',val:visibleOutcomes.length?wr+'%':'—',cls:visibleOutcomes.length?(wr>=50?'pos':'neg'):'',title:view.degraded?'Based on one available net value per closed trade; final fees may change estimated outcomes. Gross-only values are excluded.':''},
+    {label:'Gross win rate',val:grossWinRate===null?'—':grossWinRate+'%',cls:grossWinRate===null?'':grossWinRate>=50?'pos':'neg',title:'Before fees, one outcome per fully closed trade on its close date. Only trades with known gross P&L are counted.'},
     {label:'Overall range P&L',val:coverage.overallComplete?signedMoney(provisional,cs):'—',cls:provisional>0?'pos':provisional<0?'neg':'',title:coverage.overallComplete?'Complete canonical realised scope for the active heatmap range; broker-tracked accounts use exact broker net, while manual-only accounts use journal-reported P&L.':financialCoverageIssueText(coverage)},
     {label:'Est. net',val:signedMoney(gross,cs),cls:gross>0?'pos':gross<0?'neg':'',title:'Estimated net P&L includes available broker charges and fee estimates; final charges may differ.'},
     {label:view.degraded?'Mixed provisional':'Overall realised',val:signedMoney(provisional,cs),cls:provisional>0?'pos':provisional<0?'neg':'',title:financialDisplayViewNotice(view)||'Canonical realised P&L.'},
@@ -13129,15 +13169,15 @@ function djDayStats(date){
   const dayTrades = view.analysisLedger
     .filter(t=>t.ledgerDate===date)
     .map(t=>({...t,pnl:t.displayPnl,date:t.ledgerDate}));
-  const daySource=trades.filter(trade=>financialPresentationDate(trade?.exitAt,String(trade?.brokerData?.providerTradeDateTimeZone||'UTC'),tradeJournalDate(trade))===date);
+  const daySource=trades.filter(trade=>tradeFinancialCloseDate(trade)===date);
   const coverage=view.coverage;
   const valued=dayTrades.map(trade=>({trade,value:Number(trade.displayPnl)})).filter(item=>Number.isFinite(item.value));
   const incomplete=view.degraded;
   const verified=valued.filter(item=>!item.trade.financialIsEstimate),estimated=valued.filter(item=>item.trade.financialIsEstimate);
   const verifiedNet=verified.length?verified.reduce((sum,item)=>sum+item.value,0):null,estimatedGross=estimated.length?estimated.reduce((sum,item)=>sum+item.value,0):null;
-  const wins=valued.filter(item=>item.value>0);
   const best=valued.length?valued.reduce((left,right)=>left.value>right.value?left:right).trade:null;
-  const wr=valued.length?Math.round(wins.length/valued.length*100):null;
+  const grossOutcomes=closedTradeGrossOutcomes(trades,coverage.scope);
+  const {rate:wr}=summarizeGrossOutcomes(daySource.map(trade=>grossOutcomes.get(trade)));
   const count=new Set([...dayTrades,...daySource].map(item=>String(item.recordId||item.id||item.externalTradeKey))).size;
   const net=valued.length?valued.reduce((sum,item)=>sum+item.value,0):null;
   return {net,verifiedNet,estimatedGross,estimatedCount:estimated.length,count,wr,best,unavailableCount:view.conversionUnavailableCount+coverage.overallIncompleteCount,incomplete,degraded:view.degraded,displayLabel:view.analysisLabel,issue:financialDisplayViewNotice(view),snapshot:financialCoverageSnapshotText(coverage)};
@@ -13185,7 +13225,7 @@ function renderDjEntry(){
     <div class="dj-pnl-strip">
       <div class="dj-pnl-cell" title="${escapeHtml(stats.issue||`Estimated current-FX USD translation.${stats.snapshot?` ${stats.snapshot}`:''}`)}${stats.estimatedCount?' Includes estimated net values using observed commissions and disclosed assumptions.':''}"><div class="dj-pnl-label">${stats.degraded?'Mixed provisional':'Day total'} <span style="font-size:8px;opacity:.6">est. current-FX USD</span></div><div class="dj-pnl-val" style="color:${pnlColor}">${stats.count&&Number.isFinite(stats.net)?signedMoney(stats.net,'$',2):'—'}${stats.degraded&&stats.count?' <span class="pnl-estimate-badge">prov.</span>':stats.estimatedCount?' <span class="pnl-estimate-badge">est.</span>':''}</div></div>
       <div class="dj-pnl-cell"><div class="dj-pnl-label">Positions</div><div class="dj-pnl-val">${stats.count||'—'}</div></div>
-      <div class="dj-pnl-cell"><div class="dj-pnl-label">${stats.degraded?'Provisional':'Realised-event'} win rate</div><div class="dj-pnl-val" style="color:${stats.wr===null?'var(--text3)':stats.wr>=50?'var(--green)':'var(--red)'}">${stats.wr!==null?stats.wr+'%':'—'}</div></div>
+      <div class="dj-pnl-cell" title="Before fees, one outcome per fully closed trade on its close date. Only trades with known gross P&amp;L are counted."><div class="dj-pnl-label">Gross win rate</div><div class="dj-pnl-val" style="color:${stats.wr===null?'var(--text3)':stats.wr>=50?'var(--green)':'var(--red)'}">${stats.wr!==null?stats.wr+'%':'—'}</div></div>
       <div class="dj-pnl-cell" title="${escapeHtml(bestAuthority)}"><div class="dj-pnl-label">Best ${stats.degraded?'provisional':'realised'} event</div><div class="dj-pnl-val" style="color:${bestColor}">${bestPnl!==null?escapeHtml(`${signedMoney(bestPnl,bestAc,2)} ${stats.best.symbol||''}`.trim())+bestBadge:'—'}</div></div>
     </div>
 
