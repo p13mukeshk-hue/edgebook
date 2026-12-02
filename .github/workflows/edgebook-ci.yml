@@ -65,6 +65,7 @@ jobs:
           docker compose \
             --profile writer \
             --profile tools \
+            --profile zerodha \
             --env-file deploy/vps/env/rehearsal-compose.env.example \
             -f deploy/vps/docker-compose.yml \
             config --format json >"$rendered"
@@ -72,7 +73,7 @@ jobs:
           const { readFileSync } = require('node:fs');
           const model = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           const renderedServices = Object.keys(model.services).sort();
-          const expectedServices = ['api', 'migrate', 'postgres', 'worker'];
+          const expectedServices = ['api', 'migrate', 'postgres', 'worker', 'zerodha-worker'];
           if (JSON.stringify(renderedServices) !== JSON.stringify(expectedServices)) {
             throw new Error(`unexpected rendered rehearsal services: ${renderedServices.join(', ')}`);
           }
@@ -94,6 +95,11 @@ jobs:
           }
           if (model.services.migrate.environment.DATABASE_URL !== '') {
             throw new Error('inactive migrator DATABASE_URL must render blank in rehearsal');
+          }
+          const kite = model.services['zerodha-worker'];
+          if (kite.environment.ZERODHA_ENABLED !== 'false' || model.services.api.environment.ZERODHA_ENABLED !== 'false' ||
+              kite.ports?.length || kite.environment.MIGRATION_DATABASE_URL || kite.environment.CTRADER_CLIENT_SECRET) {
+            throw new Error('Zerodha rehearsal worker must be inactive, private, and limited to runtime credentials');
           }
           NODE
 

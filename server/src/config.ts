@@ -74,6 +74,9 @@ const configSchema = z
     CTRADER_SYMBOL_CACHE_SECONDS: z.preprocess(blankAsUndefined, z.coerce.number().int().min(60).max(604_800).default(86_400)),
     CTRADER_TRADING_TIME_ZONE: z.preprocess(blankAsUndefined, z.string().min(1).default("Asia/Kolkata")),
     CTRADER_MCP_ENABLED: z.preprocess(blankAsUndefined, booleanString.default(false)),
+    ZERODHA_ENABLED: z.preprocess(blankAsUndefined, booleanString.default(false)),
+    ZERODHA_REQUEST_TIMEOUT_MS: z.preprocess(blankAsUndefined, z.coerce.number().int().min(1_000).max(60_000).default(15_000)),
+    ZERODHA_SYNC_INTERVAL_SECONDS: z.preprocess(blankAsUndefined, z.coerce.number().int().min(30).max(300).default(45)),
     SCHEDULER_ENABLED: z.preprocess(blankAsUndefined, booleanString.default(false)),
   })
   .superRefine((value, context) => {
@@ -136,6 +139,13 @@ const configSchema = z
         code: "custom",
         path: ["CTRADER_MCP_ENABLED"],
         message: "CTRADER_MCP_ENABLED requires cTrader keyring and active-key variables",
+      });
+    }
+    if (value.ZERODHA_ENABLED && encryptionConfiguredCount !== cTraderEncryptionInputs.length) {
+      context.addIssue({
+        code: "custom",
+        path: ["ZERODHA_ENABLED"],
+        message: "Zerodha requires the server credential encryption keyring",
       });
     }
     if (value.CTRADER_REDIRECT_URI !== undefined) {
@@ -220,6 +230,12 @@ export type ScreenshotStorageConfig = {
 
 export type StorageCleanupConfig = DatabaseConfig & ScreenshotStorageConfig;
 
+export type ZerodhaConfig = {
+  enabled: boolean;
+  requestTimeoutMs: number;
+  syncIntervalSeconds: number;
+};
+
 export type AppConfig = {
   nodeEnv: "development" | "test" | "production";
   host: string;
@@ -242,6 +258,7 @@ export type AppConfig = {
   minDiskFreeBytes: number;
   sseHeartbeatMs: number;
   cTrader: CTraderConfig;
+  zerodha: ZerodhaConfig;
 };
 
 /** Minimal configuration for one-shot schema tooling. */
@@ -294,6 +311,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     totalStorageQuotaBytes: parsed.TOTAL_STORAGE_QUOTA_BYTES,
     minDiskFreeBytes: parsed.MIN_DISK_FREE_BYTES,
     sseHeartbeatMs: parsed.SSE_HEARTBEAT_MS,
+    zerodha: {
+      enabled: parsed.ZERODHA_ENABLED,
+      requestTimeoutMs: parsed.ZERODHA_REQUEST_TIMEOUT_MS,
+      syncIntervalSeconds: parsed.ZERODHA_SYNC_INTERVAL_SECONDS,
+    },
     cTrader: {
       enabled: cTraderEnabled,
       available: cTraderEnabled || cTraderMcpEnabled,

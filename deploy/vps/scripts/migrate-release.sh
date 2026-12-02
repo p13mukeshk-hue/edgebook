@@ -90,8 +90,8 @@ mapfile -t running_services < <(
 )
 for service in "${running_services[@]}"; do
   case "$service" in
-    api|worker)
-      printf 'Refusing migration while Edge Book %s is running; quiesce both api and worker first.\n' "$service" >&2
+    api|worker|zerodha-worker)
+      printf 'Refusing migration while Edge Book %s is running; quiesce the API and sync workers first.\n' "$service" >&2
       exit 1
       ;;
     migrate)
@@ -133,4 +133,4 @@ selected_migrate_image="$("${compose[@]}" config --format json | jq -er '.servic
 
 printf 'Running quiesced Edge Book migrations from %s with image %s...\n' "$release_dir" "$image"
 "${compose[@]}" run --rm --no-deps --pull never migrate
-printf 'Edge Book migrations completed; api and worker remain stopped.\n'
+printf 'Edge Book migrations completed; API and sync workers remain stopped.\n'

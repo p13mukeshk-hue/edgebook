@@ -509,16 +509,25 @@ export function tradePatchInputForNormalization(
   };
 }
 
-/** cTrader projection facts are provider-owned; PATCH may edit journal annotations only. */
+function isKiteApiTrade(source: unknown, ingestion: unknown): boolean {
+  return typeof source === "string" && source.toLowerCase() === "zerodha"
+    && typeof ingestion === "string" && ingestion.toLowerCase() === "api";
+}
+
+function hasBrokerOwnedTradeFields(trade: Record<string, unknown>): boolean {
+  return typeof trade.brokerConnectionId === "string" && (
+    trade.sourceSystem === "ctrader" || trade.source === "ctrader"
+    || isKiteApiTrade(trade.sourceSystem ?? trade.source, trade.ingestionMethod)
+  );
+}
+
+/** Broker projection facts are provider-owned; PATCH may edit journal annotations only. */
 export function mergeTradePatch(
   existing: Record<string, unknown>,
   patch: Record<string, unknown>,
 ): Record<string, unknown> {
   const merged = { ...existing, ...patch };
-  if (
-    (existing.sourceSystem === "ctrader" || existing.source === "ctrader")
-    && typeof existing.brokerConnectionId === "string"
-  ) {
+  if (hasBrokerOwnedTradeFields(existing)) {
     for (const field of providerOwnedTradeFields) merged[field] = existing[field];
     // `date` is the user's journal grouping date. Preserve the provider-local
     // opening date separately before allowing an older imported row to change
@@ -636,6 +645,9 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/trades", protectedWrite, async (request, reply) => {
     const auth = request.auth!;
     const trade = normalizeTrade(unwrapTradeBody(request.body));
+    if (isKiteApiTrade(trade.sourceSystem, trade.ingestionMethod)) {
+      throw new AppError(400, "ZERODHA_TRADE_SERVER_OWNED", "Zerodha API trades are created by broker sync. Use CSV import for tradebook files.");
+    }
     const idempotencyKey = parseIdempotencyKey(request.headers["idempotency-key"], trade.legacyId);
     const { row, replayed } = await createTrade(app, auth.user.id, trade, idempotencyKey);
     const response = mapTrade(row);
@@ -655,14 +667,17 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
     const existing = await findTrade(app, auth.user.id, request.params.id);
     if (!existing) throw notFound("Trade");
     const existingInput = rowAsInput(existing);
-    const patchBody = (existingInput.sourceSystem === "ctrader" || existingInput.source === "ctrader")
-      && typeof existingInput.brokerConnectionId === "string"
+    const patchBody = hasBrokerOwnedTradeFields(existingInput)
       ? cTraderJournalPatchBody(rawPatchBody)
       : rawPatchBody;
     const patch = tradePatchSchema.parse(patchBody);
     const expectedVersion = requireExpectedVersion(parseExpectedVersion(request.headers["if-match"], patch.version));
     const merged = tradePatchInputForNormalization(existingInput, patch, existing.legacy_firebase_doc_id);
     const normalized = normalizeTrade(merged);
+    if (isKiteApiTrade(normalized.sourceSystem, normalized.ingestionMethod)
+      && !isKiteApiTrade(existingInput.sourceSystem ?? existingInput.source, existingInput.ingestionMethod)) {
+      throw new AppError(400, "ZERODHA_TRADE_SERVER_OWNED", "An existing journal row cannot be relabeled as a synced Zerodha trade.");
+    }
     const row = await replaceTrade(app, auth.user.id, existing.id, normalized, expectedVersion);
     const response = mapTrade(row);
     await publishBestEffort(app, auth.user.id, "trade.updated", response);

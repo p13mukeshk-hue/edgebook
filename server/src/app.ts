@@ -33,6 +33,8 @@ import {
   type CTraderMcpConnector,
 } from "./ctrader/service.js";
 import { validateCTraderMcpConfiguration } from "./ctrader/mcp.js";
+import { registerZerodhaRoutes } from "./zerodha/routes.js";
+import { PostgresZerodhaService, type ZerodhaService } from "./zerodha/service.js";
 
 export type AppDependencies = {
   database?: Database;
@@ -41,6 +43,7 @@ export type AppDependencies = {
   googleVerifier?: GoogleTokenVerifier;
   ctraderService?: CTraderBrokerService | null;
   ctraderMcpConnector?: CTraderMcpConnector | null;
+  zerodhaService?: ZerodhaService | null;
   loggerStream?: { write(message: string): void };
 };
 
@@ -60,6 +63,9 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
             "body.refreshToken",
             "body.token",
             "body.configuration",
+            "body.apiSecret",
+            "body.apiKey",
+            "body.request_token",
           ],
           censor: "[REDACTED]",
         },
@@ -73,7 +79,9 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
     // OAuth providers return the short-lived authorization code and state in
     // the query string. Never persist that callback URL in application logs.
     logController: new LogController({
-      disableRequestLogging: (request) => request.url.startsWith("/api/auth/ctrader/callback"),
+      disableRequestLogging: (request) => request.url.startsWith("/api/auth/ctrader/callback")
+        || request.url.startsWith("/api/auth/zerodha/callback")
+        || request.url.startsWith("/api/zerodha/oauth/start"),
     }),
   });
 
@@ -100,6 +108,11 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
                 }
               : null,
         )
+      : null;
+  const zerodhaService = dependencies.zerodhaService !== undefined
+    ? dependencies.zerodhaService
+    : config.zerodha.enabled
+      ? new PostgresZerodhaService(database, config, AesGcmTokenCipher.fromConfig(config.cTrader))
       : null;
   app.decorate("config", config);
   app.decorate("db", database);
@@ -159,6 +172,7 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
   await registerFileRoutes(app);
   await registerEventRoutes(app);
   await registerCTraderRoutes(app, ctraderService);
+  await registerZerodhaRoutes(app, zerodhaService);
   // Register capability discovery last so dataApiReady=true is only exposed
   // after every advertised data route has registered successfully.
   await registerSystemRoutes(app);
@@ -207,7 +221,11 @@ export async function buildApp(config: AppConfig, dependencies: AppDependencies 
       void reply.code(413).send({ error: { code: "FILE_TOO_LARGE", message: "The upload is too large", requestId: request.id } });
       return;
     }
-    request.log.error({ error }, "Unhandled request error");
+    if (request.url.startsWith("/api/auth/zerodha/callback") || request.url.startsWith("/api/zerodha/oauth/start")) {
+      request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Unhandled Kite authorization error");
+    } else {
+      request.log.error({ error }, "Unhandled request error");
+    }
     void reply.code(500).send({
       error: { code: "INTERNAL_ERROR", message: "An unexpected server error occurred", requestId: request.id },
     });

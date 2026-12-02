@@ -50,7 +50,7 @@ if ! flock -n 9; then
   exit 1
 fi
 
-compose=(docker compose --project-directory "$COMPOSE_PROJECT_DIR" --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" --profile writer)
+compose=(docker compose --project-directory "$COMPOSE_PROJECT_DIR" --env-file "$COMPOSE_ENV_FILE" -f "$COMPOSE_FILE" --profile writer --profile zerodha)
 timestamp="$(date -u +'%Y%m%dT%H%M%SZ')"
 final_dir="${BACKUP_ROOT%/}/${timestamp}"
 if [[ -e "$final_dir" ]]; then
@@ -75,7 +75,7 @@ trap cleanup EXIT INT TERM
 
 if [[ "$EDGEBOOK_QUIESCE_WRITERS" == true ]]; then
   mapfile -t running_services < <("${compose[@]}" ps --services --filter status=running)
-  for service in api worker; do
+  for service in api worker zerodha-worker; do
     if printf '%s\n' "${running_services[@]}" | grep -Fxq "$service"; then
       quiesced_services+=("$service")
     fi

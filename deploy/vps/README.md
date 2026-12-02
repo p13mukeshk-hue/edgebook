@@ -31,6 +31,23 @@ published application port is `127.0.0.1:3210`; PostgreSQL has no host port.
 - `env/*.example` — variable names only; never commit populated copies.
 - `scripts/` — read-only preflight plus backup, verification, and safe staged restore.
 
+## Zerodha Kite Personal
+
+Zerodha sync runs in the Edgebook VPS, with a separate worker. Apply `010_zerodha_sync.sql`
+using the normal quiesced release process. Install the canonical HTTPS callback
+location for `/api/auth/zerodha/callback` with access logging disabled. Preserve
+site-specific Nginx configuration when adding it. Enable `ZERODHA_ENABLED=true`
+and add `zerodha` to `COMPOSE_PROFILES` alongside the existing `writer` profile.
+Both the API and worker use the existing server keyring to encrypt Kite credentials.
+
+In Edgebook, open **Settings → Import / Export → Broker connections → Zerodha**.
+Register the displayed redirect URL in a Kite Personal app, enter its API key
+and secret in Edgebook, and authorize on Kite. Use **Sign in to Kite** again when
+the session expires. The worker polls every 45 seconds by default and stores the
+current day's executions. Use a Console Tradebook CSV to import prior days.
+Net P&L is estimated from Kite's virtual contract note. When opening basis or
+charges are unavailable, the dashboard withholds net P&L for those rows.
+
 ## Intended filesystem layout
 
 ```text
@@ -125,9 +142,9 @@ server code, migration utilities, and deployment material.
    migrations pass, because its `/readyz` healthcheck intentionally rejects an
    incomplete schema.
 10. Run application schema migrations through the guarded release helper. On an
-   upgrade, first quiesce both Edge Book writer processes; PostgreSQL stays up
+   upgrade, first quiesce the Edge Book API and any active sync workers. PostgreSQL stays up
    and must remain healthy. The helper does not stop or restart services. It
-   takes the shared maintenance lock, rejects a running `api`, `worker`, or
+   takes the shared maintenance lock, rejects a running `api`, `worker`, `zerodha-worker`, or
    second migrator, pins an explicit release and immutable API image tag, and
    invokes only `migrate` with `--no-deps --pull never`:
 
@@ -136,7 +153,7 @@ server code, migration utilities, and deployment material.
      --project-directory /opt/edgebook/current \
      --env-file /etc/edgebook/edgebook.env \
      -f /opt/edgebook/current/deploy/vps/docker-compose.yml \
-     --profile writer stop --timeout 30 worker api
+     --profile writer --profile zerodha stop --timeout 30 worker zerodha-worker api
 
    sudo /opt/edgebook/releases/<release-id>/deploy/vps/scripts/migrate-release.sh \
      --release-dir /opt/edgebook/releases/<release-id> \

@@ -16,7 +16,7 @@ ExecReload=/usr/bin/docker compose --project-directory /opt/edgebook/current --e
 # Always include the profiled worker when stopping. This remains true even if an
 # operator has already cleared COMPOSE_PROFILES in the environment file during
 # an emergency freeze or rollback.
-ExecStop=/usr/bin/docker compose --project-directory /opt/edgebook/current --env-file /etc/edgebook/edgebook.env -f /opt/edgebook/current/deploy/vps/docker-compose.yml --profile writer stop --timeout 30 worker api postgres
+ExecStop=/usr/bin/docker compose --project-directory /opt/edgebook/current --env-file /etc/edgebook/edgebook.env -f /opt/edgebook/current/deploy/vps/docker-compose.yml --profile writer --profile zerodha stop --timeout 30 worker zerodha-worker api postgres
 TimeoutStartSec=180
 TimeoutStopSec=60
 UMask=0077

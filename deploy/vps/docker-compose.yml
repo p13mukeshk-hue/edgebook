@@ -83,6 +83,9 @@ services:
       CTRADER_MAX_DEALS_PER_REQUEST: ${CTRADER_MAX_DEALS_PER_REQUEST:-1000}
       CTRADER_SYMBOL_CACHE_SECONDS: ${CTRADER_SYMBOL_CACHE_SECONDS:-86400}
       CTRADER_TRADING_TIME_ZONE: ${CTRADER_TRADING_TIME_ZONE:-Asia/Kolkata}
+      ZERODHA_ENABLED: ${ZERODHA_ENABLED:-false}
+      ZERODHA_SYNC_INTERVAL_SECONDS: ${ZERODHA_SYNC_INTERVAL_SECONDS:-45}
+      ZERODHA_REQUEST_TIMEOUT_MS: ${ZERODHA_REQUEST_TIMEOUT_MS:-15000}
       # The web process never owns scheduling; the separately profiled worker does.
       SCHEDULER_ENABLED: "false"
     depends_on:
@@ -201,6 +204,51 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  zerodha-worker:
+    profiles: ["zerodha"]
+    image: edgebook-api:${EDGEBOOK_IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    command: ["node", "dist/zerodha/worker.js"]
+    environment:
+      NODE_ENV: production
+      HOST: 127.0.0.1
+      PORT: 3210
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: "false"
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must use edgebook_app at postgres:5432}
+      DB_POOL_MAX: ${ZERODHA_WORKER_DB_POOL_MAX:-3}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      SESSION_PEPPER: ${SESSION_PEPPER:?set SESSION_PEPPER}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      CTRADER_ENCRYPTION_KEYS: ${CTRADER_ENCRYPTION_KEYS:-}
+      CTRADER_ACTIVE_KEY_VERSION: ${CTRADER_ACTIVE_KEY_VERSION:-}
+      ZERODHA_ENABLED: ${ZERODHA_ENABLED:-false}
+      ZERODHA_SYNC_INTERVAL_SECONDS: ${ZERODHA_SYNC_INTERVAL_SECONDS:-45}
+      ZERODHA_REQUEST_TIMEOUT_MS: ${ZERODHA_REQUEST_TIMEOUT_MS:-15000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+      - outbound
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.35
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
 
   # Explicit one-shot migration job. It is excluded from normal `up` by the
   # tools profile and uses the owner connection, never the runtime role.

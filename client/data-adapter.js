@@ -18,7 +18,8 @@ const cTraderJournalTradeFields = new Set([
 ]);
 
 const patchMatchesCurrentTrade = (current, fields) => {
-  const cTraderOwned = String(current?.sourceSystem ?? current?.source ?? '').toLowerCase() === 'ctrader'
+  const source = String(current?.sourceSystem ?? current?.source ?? '').toLowerCase();
+  const brokerOwned = (source === 'ctrader' || (source === 'zerodha' && current?.ingestionMethod === 'api'))
     && typeof current?.brokerConnectionId === 'string';
   return Object.entries(fields || {}).every(([key, value]) => {
     if (serverManagedTradeFields.has(key)) return true;
@@ -27,7 +28,7 @@ const patchMatchesCurrentTrade = (current, fields) => {
     // concurrent sync may advance them after commit. Prove an ambiguous write
     // only from the user-owned journal fields; provider facts are deliberately
     // ignored because PATCH cannot mutate them.
-    if (cTraderOwned && !cTraderJournalTradeFields.has(key)) return true;
+    if (brokerOwned && !cTraderJournalTradeFields.has(key)) return true;
     return stableJson(current?.[key]) === stableJson(value);
   });
 };
@@ -378,6 +379,12 @@ export function createVpsDataAdapter(api) {
       patch: (id, fields) => api.patch(`/notifications/${encodeURIComponent(id)}`, { notification: fields }),
       delete: id => api.delete(`/notifications/${encodeURIComponent(id)}`),
       readAll: () => api.post('/notifications/read-all', {}),
+    },
+    zerodha: {
+      list: () => api.get('/zerodha/connections'),
+      startOAuth: body => api.post('/zerodha/oauth/start', body),
+      sync: id => api.post(`/zerodha/connections/${encodeURIComponent(id)}/sync`, {}),
+      disconnect: id => api.post(`/zerodha/connections/${encodeURIComponent(id)}/disconnect`, {}),
     },
     ctrader: {
       async config() {

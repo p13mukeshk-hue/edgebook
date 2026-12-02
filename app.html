@@ -2108,6 +2108,10 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
                   <div class="ctrader-vps-message"><i class="fa-solid fa-spinner fa-spin" style="margin-right:6px"></i> Loading cTrader connections…</div>
                 </div>
                 <div id="ctrader-connections-container" class="ctrader-legacy-only"></div>
+                <div id="zerodha-vps-section" hidden>
+                  <div class="broker-section-label">Zerodha</div>
+                  <div id="zerodha-vps-panel" aria-live="polite"></div>
+                </div>
               </div>
 
               <!-- cTrader token modal (initial connect) -->
@@ -2326,7 +2330,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
   <div class="modal">
     <div class="modal-head"><div class="modal-title" id="trade-modal-title">Log a trade</div><button class="modal-close" onclick="closeModal('trade-modal')"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="modal-body">
-      <div id="broker-owned-note" class="broker-owned-note"><i class="fa-solid fa-shield-halved" style="color:var(--accent2);margin-right:5px"></i> Broker prices, size, symbol and execution timestamps are read-only and update automatically from cTrader. Journal date, stop loss, take profit, playbook, psychology, notes and screenshots remain yours.<div id="broker-pnl-breakdown" class="broker-pnl-breakdown"></div><div id="broker-calculated-gross" class="broker-calculated-gross"></div></div>
+      <div id="broker-owned-note" class="broker-owned-note"><i class="fa-solid fa-shield-halved" style="color:var(--accent2);margin-right:5px"></i> Broker prices, size, symbol and execution timestamps update from the broker. You can edit the journal date, stop loss, target, playbook, notes and screenshots.<div id="broker-pnl-breakdown" class="broker-pnl-breakdown"></div><div id="broker-calculated-gross" class="broker-calculated-gross"></div></div>
       <div class="section-divider">Trade details</div>
       <div class="form-grid three" style="margin-bottom:14px">
         <div class="field" id="tf-asset"><label>Asset class</label><select id="t-asset" onchange="updateSymbolDropdown();updateSizeLabel()"><option value="eq">Equities</option><option value="cx">Crypto</option><option value="fx">Forex</option><option value="cm">Commodities</option><option value="ix">Index</option></select></div>
@@ -3089,7 +3093,7 @@ const DataStore = {
       // valid journal PATCH payload (for example a null legacy id or Date
       // instance). Send only fields the user owns; the server merges these
       // into the latest provider facts under row-version protection.
-      const patchSource=exists&&isCTraderTrade(trade)
+      const patchSource=exists&&isBrokerOwnedTrade(trade)
         ? cTraderJournalPatch(trade)
         : outboundSource;
       const outbound=JSON.parse(JSON.stringify(patchSource));
@@ -3765,6 +3769,7 @@ function startTradesListener(uid){
       if(!type || type.includes('trade'))scheduleTradeRefresh(false);
       if(type.includes('ctrader')||type.includes('sync'))scheduleTradeRefresh(true);
       if(type.includes('notification')) loadNotifications(uid);
+      if(type==='zerodha.status')loadKiteConnections();
       if(type.includes('ctrader')||type.includes('sync')){invalidateVpsCtraderCashFlowCache();loadVpsCtraderConnections();}
     },error=>console.warn('[VPS events]',error?.message||error));
     return;
@@ -3983,6 +3988,7 @@ function bootApp(user){
 
     // Load cTrader connections and render cards
     if(window._firebaseReady || window._dataMode==='vps') setTimeout(loadCtraderConnections, 1200);
+    if(window._dataMode==='vps'&&uid!=='guest') finishKiteAuthorization();
     // Auto-fix cTrader IST times once, silently in background
     if (window._firebaseReady && !localStorage.getItem('istTimesFixed_v1')) {
       localStorage.setItem('istTimesFixed_v1', '1');
@@ -4303,9 +4309,10 @@ function renderDupModal(){
   const incoming = dup.incomingTrade;
 
   const isManual=dup.id==='__manual__';
+  const kiteMatch=isManual&&isLiveKiteTrade(existing);
   const brokerFirst=isManual&&isCTraderTrade(existing);
   const warning=document.getElementById('dup-warning-copy');
-  if(warning)warning.textContent=brokerFirst
+  if(warning)warning.textContent=kiteMatch?'This looks like a manual copy of a synced Zerodha trade. Open the synced row to add journal notes.':brokerFirst
     ? 'This looks like a manual copy of an existing cTrader trade. Edgebook will never replace verified broker facts here. You can use the cTrader row, or intentionally save the manual row and review the server-verified match under Settings → Broker sync.'
     : isManual
     ? 'A trade with the same symbol, date, direction, account and nearly identical prices and size already exists. Save another copy only if these are genuinely separate executions.'
@@ -4313,10 +4320,10 @@ function renderDupModal(){
   const keepExisting=document.getElementById('dup-keep-existing');
   const keepBoth=document.getElementById('dup-keep-both');
   const replace=document.getElementById('dup-replace');
-  if(keepExisting)keepExisting.textContent=brokerFirst?'Use cTrader trade':isManual?'Cancel new trade':'Keep existing';
+  if(keepExisting)keepExisting.textContent=kiteMatch?'Keep Zerodha trade':brokerFirst?'Use cTrader trade':isManual?'Cancel new trade':'Keep existing';
   if(keepBoth)keepBoth.textContent=brokerFirst?'Save manual + review match':isManual?'Save anyway':'Keep both';
   if(replace)replace.innerHTML=isManual?'<i class="fa-solid fa-rotate"></i> Update existing':'<i class="fa-solid fa-rotate"></i> Replace prices';
-  if(replace){replace.style.display=brokerFirst?'none':'';replace.disabled=brokerFirst;}
+  if(replace){replace.style.display=brokerFirst||kiteMatch?'none':'';replace.disabled=brokerFirst||kiteMatch;}
 
   document.getElementById('dup-existing-content').innerHTML = dupTradeCard(existing, null);
   document.getElementById('dup-incoming-content').innerHTML = dupTradeCard(incoming, existing);
@@ -4402,6 +4409,7 @@ async function resolveDup(action){
   const existingRecord=trades.find(t=>String(t.id)===String(dup.existingTradeId))||(isManual?_pendingManualTrade?.existingTrade:null);
   const brokerFirst=isManual&&isCTraderTrade(existingRecord);
   const uid = DataStore._uid;
+  if(action==='replace_prices'&&isLiveKiteTrade(existingRecord)){showToast('Edit the synced Zerodha row to add your journal details.','info');return;}
   if(action==='replace_prices'&&brokerFirst){showToast('Verified cTrader facts cannot be replaced from the manual duplicate dialog. Use Broker sync review.','error');return;}
 
   if(action==='keep_existing'){
@@ -6569,6 +6577,113 @@ function showBrokerConnections(element){
   setTimeout(()=>document.getElementById('broker-connections-section')?.scrollIntoView({block:'start',behavior:'smooth'}),0);
   loadVpsCtraderConnections();
 }
+const kitePanelState={payload:null,error:null,credentialForm:false,busy:false};
+function finishKiteAuthorization(){
+  const url=new URL(window.location.href);
+  const outcome=url.searchParams.get('zerodha');
+  if(outcome!=='connected'&&outcome!=='error')return;
+  const errorCode=url.searchParams.get('code');
+  const messages={
+    state_invalid:'The Kite sign-in expired. Start it again from Edgebook in this browser.',
+    access_denied:'Kite authorization was cancelled.',
+    account_mismatch:'Sign in to the same Zerodha account you originally connected.',
+    account_mapping_invalid:'Choose an active INR account in Edgebook.',
+    account_in_use:'That Edgebook account already has a broker connection. Choose another account.',
+    mapping_fixed:'This Zerodha connection already uses a different Edgebook account.',
+    token_exchange_failed:'Kite rejected the sign-in. Check the app key, secret, and registered Redirect URL.',
+    unavailable:'Kite is temporarily unavailable. Try again shortly.',
+  };
+  url.searchParams.delete('zerodha');
+  url.searchParams.delete('code');
+  window.history.replaceState(null,'',url);
+  navigate('settings',document.getElementById('nav-settings'));
+  showBrokerConnections(document.getElementById('sn-data'));
+  showToast(outcome==='connected'?'Zerodha connected. Background trade sync will start shortly.':messages[errorCode]||'Zerodha authorization did not complete. Check your Kite app and try again.',outcome==='connected'?'success':'error');
+}
+async function loadKiteConnections(){
+  if(DataStore._uid==='guest'||!window._vpsData?.zerodha||kitePanelState.busy)return;
+  try{
+    kitePanelState.payload=await window._vpsData.zerodha.list();
+    kitePanelState.error=null;
+  }catch(error){
+    if(error?.status===404)return;
+    kitePanelState.error=error?.message||'Could not load Zerodha connections.';
+  }
+  renderKitePanel();
+}
+function renderKitePanel(){
+  const section=document.getElementById('zerodha-vps-section'),panel=document.getElementById('zerodha-vps-panel');
+  if(!section||!panel)return;
+  const payload=kitePanelState.payload;
+  section.hidden=!payload?.enabled&&!kitePanelState.error;
+  if(section.hidden)return;
+  const error=kitePanelState.error?`<div class="ctrader-vps-message error" role="alert">${escapeHtml(kitePanelState.error)}</div>`:'';
+  const connections=(payload?.connections||[]).filter(connection=>connection.configured);
+  const cards=connections.map(connection=>{
+    const id=inlineStringArg(String(connection.id)),active=connection.connected&&(!connection.tokenExpiresAt||Date.parse(connection.tokenExpiresAt)>Date.now());
+    const status=active?'Connected':connection.tokenExpiresAt?'Kite sign-in required':'Disconnected';
+    const last=connection.lastSyncAt?`Last successful sync ${formatCtraderWhen(connection.lastSyncAt)}.`:'Waiting for the first sync.';
+    const review=Number(connection.positionsAwaitingReview)||0;
+    const label=connection.accountLabel||'Zerodha trading account';
+    return `<div class="broker-account-card"><div class="broker-account-card-header"><div><div class="broker-account-card-title">${escapeHtml(label)}</div><div class="broker-account-card-sub">${status} · ${escapeHtml(last)}</div></div></div>
+      <div class="ctrader-connect-actions"><button type="button" class="btn-accent" onclick="beginKiteAuthorization(this,${id})">${active?'Renew Kite sign-in':'Sign in to Kite'}</button>${active?`<button type="button" class="btn-ghost" onclick="runKiteSync(this,${id})">Sync now</button>`:''}<button type="button" class="btn-ghost" onclick="disconnectKite(${id})">Disconnect</button></div>
+      ${review>0?`<div class="ctrader-vps-message">${review} position${review===1?' needs':'s need'} review because opening fills or position history could not be verified.</div>`:''}
+      ${connection.lastErrorMessage?`<div class="ctrader-vps-message error">${escapeHtml(connection.lastErrorMessage)}</div>`:''}</div>`;
+  }).join('');
+  const callback=payload?.redirectUri||'';
+  const inrAccounts=(S.accounts||[]).filter(account=>normalizeFxCurrency(account.currencyCode||account.currency)==='INR');
+  const options=inrAccounts.map(account=>`<option value="${escapeHtml(String(account.id))}">${escapeHtml(account.name)}</option>`).join('');
+  const setup=kitePanelState.credentialForm?`<div class="broker-account-card" style="padding:16px">
+    <div class="broker-account-card-title">Connect your Kite Personal app</div>
+    <p class="broker-account-card-sub">Create a Personal app in the <a href="https://developers.kite.trade/" target="_blank" rel="noopener noreferrer">Kite developer console</a> and set this exact Redirect URL.</p>
+    <p style="margin:8px 0;overflow-wrap:anywhere"><code>${escapeHtml(callback)}</code></p>
+    <form id="kite-connect-form" onsubmit="event.preventDefault();beginKiteAuthorization(event.submitter)">
+      <div class="f-group"><label for="kite-api-key">API key</label><input id="kite-api-key" type="text" autocomplete="off" spellcheck="false" maxlength="128" required></div>
+      <div class="f-group"><label for="kite-api-secret">API secret</label><input id="kite-api-secret" type="password" autocomplete="new-password" maxlength="256" required></div>
+      <div class="f-group"><label for="kite-account-map">Edgebook account</label><select id="kite-account-map"><option value="">Create a dedicated INR account</option>${options}</select></div>
+      <p class="broker-account-card-sub">Choose a dedicated account if you already journal the same trades in Edgebook. Existing manual or CSV rows remain separate.</p>
+      <p class="broker-account-card-sub">Edgebook uses the credentials to read trades and charge estimates. The credentials are encrypted on the server. Kite app credentials can also authorize trading.</p>
+      <button type="submit" class="btn-accent">Continue to Kite</button>
+    </form></div>`:`<button type="button" class="btn-ghost" onclick="showKiteSetup()">${connections.length?'Connect another Kite account':'Set up Zerodha'}</button>`;
+  panel.innerHTML=`${error}${cards}${payload?.enabled?`${setup}<p class="broker-account-card-sub" style="margin-top:8px">Executed trades sync in the background after Kite sign-in. Kite requires a new sign-in each trading day. Use a Console Tradebook CSV to import earlier days.</p>`:''}`;
+}
+function showKiteSetup(){kitePanelState.credentialForm=true;renderKitePanel();document.getElementById('kite-api-key')?.focus();}
+async function beginKiteAuthorization(button,connectionId=null){
+  if(kitePanelState.busy)return;
+  const secret=document.getElementById('kite-api-secret');
+  const body=connectionId?{connectionId}:{
+    apiKey:document.getElementById('kite-api-key')?.value.trim(),
+    apiSecret:secret?.value.trim(),
+    mappedAccountId:document.getElementById('kite-account-map')?.value||undefined,
+  };
+  if(!connectionId&&(!body.apiKey||!body.apiSecret))return;
+  if(secret)secret.value='';
+  kitePanelState.busy=true;
+  if(button)button.disabled=true;
+  try{
+    const result=await window._vpsData.zerodha.startOAuth(body);
+    const url=new URL(result.authorizationUrl);
+    if(url.origin!=='https://kite.zerodha.com'||url.pathname!=='/connect/login')throw new Error('Kite returned an invalid login link.');
+    window.location.assign(url.href);
+  }catch(error){
+    showToast(error?.message||'Could not start Kite sign-in.','error');
+  }finally{
+    kitePanelState.busy=false;
+    if(button)button.disabled=false;
+  }
+}
+async function runKiteSync(button,id){
+  button.disabled=true;
+  try{await window._vpsData.zerodha.sync(id);showToast('Zerodha sync requested.','success');}
+  catch(error){showToast(error?.message||'Could not request Zerodha sync.','error');}
+  finally{button.disabled=false;await loadKiteConnections();}
+}
+function disconnectKite(id){
+  showConfirm('Disconnect Zerodha?','Edgebook will delete the stored Kite credentials and stop syncing. Your imported trades will stay in the journal.',async()=>{
+    try{await window._vpsData.zerodha.disconnect(id);await loadKiteConnections();}
+    catch(error){showToast(error?.message||'Could not disconnect Zerodha.','error');}
+  });
+}
 function orderedPlaybookFields(){
   return Object.keys(PLAYBOOK_FIELD_META).sort((a,b)=>(S.playbook.fields[a]?.order??0)-(S.playbook.fields[b]?.order??0));
 }
@@ -7095,9 +7210,10 @@ function showSPanel(id,el){
   document.querySelectorAll('.settings-panel').forEach(p=>p.classList.remove('active'));
   document.getElementById('sp-'+id)?.classList.add('active');
   if(id==='playbook') buildPlaybookUI();
-  // Always re-fetch broker docs from Firestore when the Broker Connections panel is shown,
-  // so manually-created docs (e.g. ctrader_5043464) appear immediately without a page reload.
-  if(id === 'data') loadCtraderConnections();
+  if(id === 'data'){
+    loadCtraderConnections();
+    loadKiteConnections();
+  }
 }
 
 /* ═══════════════════════════════════════════
@@ -7214,6 +7330,10 @@ document.addEventListener('DOMContentLoaded',()=>{refreshDictationControls();ren
 
 const CTRADER_OWNED_FORM_IDS=['t-asset','t-sym-select','t-sym','t-dir','t-instrument','t-position','t-strike','t-account','t-entry','t-exit','t-size','t-time'];
 function isCTraderTrade(trade){return String(trade?.sourceSystem||trade?.source||trade?.broker||'').toLowerCase()==='ctrader';}
+function isLiveKiteTrade(trade){
+  return (trade?.sourceSystem||trade?.source)==='zerodha'&&trade.ingestionMethod==='api'&&!!trade.brokerConnectionId&&trade.brokerData?.provider==='zerodha';
+}
+function isBrokerOwnedTrade(trade){return isCTraderTrade(trade)||isLiveKiteTrade(trade);}
 function cTraderJournalPatch(trade){
   const patch={
     version:trade?.version,
@@ -7247,10 +7367,10 @@ function cTraderAccountCurrency(trade){
   return /^[A-Z0-9._-]{1,20}$/.test(value)?value:null;
 }
 function tradePnlCurrency(trade){
-  return cTraderAccountCurrency(trade)||normalizeFxCurrency(acctCur(trade?.accountId))||null;
+  return (isLiveKiteTrade(trade)?'INR':cTraderAccountCurrency(trade))||normalizeFxCurrency(acctCur(trade?.accountId))||null;
 }
 function tradeMoneyPrefix(trade){
-  const providerCurrency=cTraderAccountCurrency(trade);
+  const providerCurrency=isLiveKiteTrade(trade)?'INR':cTraderAccountCurrency(trade);
   return providerCurrency?calculatedGrossCurrencyPrefix(providerCurrency):acctCur(trade?.accountId);
 }
 function tradePnlToUSD(trade,amount=trade?.pnl){
@@ -7259,7 +7379,7 @@ function tradePnlToUSD(trade,amount=trade?.pnl){
 }
 function tradePnlInAccountCurrency(trade,amount=trade?.pnl){
   const value=Number(amount);if(!Number.isFinite(value))return null;
-  const providerCurrency=cTraderAccountCurrency(trade);
+  const providerCurrency=isLiveKiteTrade(trade)?'INR':cTraderAccountCurrency(trade);
   if(!providerCurrency)return value;
   const mappedCurrency=normalizeFxCurrency(acctCur(trade?.accountId));
   return mappedCurrency===providerCurrency?value:null;
@@ -7313,7 +7433,33 @@ function cTraderEstimatedNet(trade){
   if(Math.abs((Number(gross.valueText)+fees.number)-net.number)>tolerance)return null;
   return {amount:net.number,valueText:net.text,fees:fees.number,feesValueText:fees.text,commission:commission.number,swap:swap.number,conversionFee:conversionFee.number,otherCharges:other.number,currency:gross.currency,moneyDigits:gross.moneyDigits,gross,provenance};
 }
+function kiteFinancialPresentation(trade){
+  const data=trade.brokerData;
+  if(data.accountCurrency!=='INR'||data.basisIncomplete)return null;
+  const grossAmount=kiteMoney(data.grossProfit);
+  const events=Array.isArray(data.realizedEvents)?data.realizedEvents:[];
+  if(grossAmount===null||(tradeIsOpen(trade)&&!events.length))return null;
+  const gross={valueText:String(data.grossProfit),currency:'INR',moneyDigits:2,sign:Math.sign(grossAmount),events};
+  if(data.pnlMethod==='zerodha_fills_estimated_net_v1'&&data.pnlAuthority==='estimated'){
+    const amount=kiteMoney(data.estimatedNetPnl),fees=kiteMoney(data.feesAndCharges);
+    if(amount!==null&&fees!==null&&Math.abs(grossAmount+fees-amount)<.005){
+      return {kind:'estimated_net',amount,currency:'INR',isEstimate:true,isBrokerNet:false,includeInAnalytics:false,gross,
+        feesAndCharges:fees,estimatedNet:{amount,fees,valueText:String(data.estimatedNetPnl),feesValueText:String(data.feesAndCharges)},authority:'estimated'};
+    }
+  }
+  if(['zerodha_fills_gross_v1','zerodha_fills_estimated_net_v1'].includes(data.pnlMethod)){
+    return {kind:'estimated_gross',amount:grossAmount,currency:'INR',isEstimate:true,isBrokerNet:false,includeInAnalytics:false,gross,authority:'calculated'};
+  }
+  return null;
+}
+function kiteMoney(value){
+  if(typeof value!=='string'&&typeof value!=='number')return null;
+  if(!/^-?\d+(?:\.\d+)?$/.test(String(value)))return null;
+  const number=Number(value);
+  return Number.isFinite(number)?number:null;
+}
 function tradeFinancialPresentation(trade){
+  if(isLiveKiteTrade(trade))return kiteFinancialPresentation(trade);
   const amount=Number(trade?.pnl),currency=tradePnlCurrency(trade)||'';
   if(isCTraderTrade(trade)){
     const breakdown=cTraderExactPnlBreakdown(trade);
@@ -7338,7 +7484,7 @@ function tradeFeesAndChargesPresentation(trade,presentation=tradeFinancialPresen
   return null;
 }
 function tradeFinancialAmount(trade,{allAccounts=false,amount=tradeFinancialPresentation(trade)?.amount}={}){
-  if(!Number.isFinite(Number(amount)))return null;
+  if(amount==null||!Number.isFinite(Number(amount)))return null;
   const value=allAccounts?tradePnlToUSD(trade,amount):tradePnlInAccountCurrency(trade,amount);
   return Number.isFinite(value)?value:null;
 }
@@ -7358,6 +7504,19 @@ function calculatedGrossLedgerEvents(trade){
   if(!['estimated_gross','estimated_net'].includes(presentation?.kind))return [];
   const gross=presentation.gross,timeZone=String(trade?.brokerData?.providerTradeDateTimeZone||'UTC');
   const fallback=financialPresentationDate(trade?.exitAt,timeZone,trade?.date);
+  if(isLiveKiteTrade(trade)){
+    const seen=new Set();
+    const events=gross.events.flatMap(event=>{
+      const grossPnl=kiteMoney(event?.grossPnl);
+      const pnl=presentation.kind==='estimated_net'?kiteMoney(event?.estimatedNetPnl):grossPnl;
+      const date=event?.executedAt?financialPresentationDate(event.executedAt,'Asia/Kolkata',null):null;
+      const executionId=String(event?.executionId||'');
+      if(pnl===null||grossPnl===null||!date||!executionId||seen.has(executionId))return [];
+      seen.add(executionId);
+      return [{...event,executionId,date,pnl,grossPnl}];
+    });
+    return events.length===gross.events.length&&Math.abs(events.reduce((sum,event)=>sum+event.pnl,0)-presentation.amount)<.005?events:[];
+  }
   const events=gross.events.flatMap((event,index)=>{
     const amount=Number(event?.grossPnl),date=financialPresentationDate(event?.executedAt,timeZone,fallback);
     if(!Number.isFinite(amount)||!date)return [];
@@ -7397,7 +7556,11 @@ function financialScopeForTrades(source){
     const presentation=tradeFinancialPresentation(trade),brokerTracked=brokerAccounts.has(financialAccountKey(trade));
     if(!presentation){if(!tradeIsOpen(trade))unavailable.push({trade,presentation:null,brokerTracked});return;}
     const row={trade,presentation,brokerTracked};
-    if(presentation.isEstimate){estimated.push(row);return;}
+    if(presentation.isEstimate){
+      // A Zerodha gross-only value cannot enter Net P&L, including mixed-account totals.
+      if(isLiveKiteTrade(trade)&&presentation.kind==='estimated_gross'){unavailable.push(row);return;}
+      estimated.push(row);return;
+    }
     if(brokerTracked&&!presentation.isBrokerNet){manualExcluded.push(row);return;}
     included.push(row);
   });
@@ -7577,7 +7740,12 @@ function financialDisplayViewNotice(view){
   if(view.estimatedCount){
     const estimatedNetCount=view.estimatedRows.filter(row=>row.presentation.kind==='estimated_net').length;
     const grossOnlyCount=view.estimatedCount-estimatedNetCount;
-    if(estimatedNetCount)parts.push(`${estimatedNetCount} estimated net value${estimatedNetCount===1?'':'s'} using observed execution commissions and disclosed fee assumptions`);
+    if(estimatedNetCount){
+      const kiteCount=view.estimatedRows.filter(row=>row.presentation.kind==='estimated_net'&&isLiveKiteTrade(row.trade)).length;
+      if(kiteCount)parts.push(`${kiteCount} Zerodha estimated net value${kiteCount===1?'':'s'} using Kite virtual contract note charges`);
+      const remaining=estimatedNetCount-kiteCount;
+      if(remaining)parts.push(`${remaining} estimated net value${remaining===1?'':'s'} using observed execution commissions and disclosed fee assumptions`);
+    }
     if(grossOnlyCount)parts.push(`${grossOnlyCount} calculated gross estimate${grossOnlyCount===1?'':'s'} with fees unavailable`);
   }
   const visible=parts.length?parts.join(' plus '):'no currently valued rows';
@@ -7640,15 +7808,15 @@ function cTraderTradeNeedsReview(trade){
   return trade?.custom?.edgebookReview?.providerRevision!==cTraderReviewRevision(trade);
 }
 function setTradeBrokerOwnedMode(trade){
-  const locked=isCTraderTrade(trade);
+  const kite=isLiveKiteTrade(trade),locked=isBrokerOwnedTrade(trade);
   CTRADER_OWNED_FORM_IDS.forEach(id=>{const element=document.getElementById(id);if(element)element.disabled=locked;});
   document.getElementById('broker-owned-note')?.classList.toggle('visible',locked);
   const exactElement=document.getElementById('broker-pnl-breakdown'),exact=locked?cTraderExactPnlBreakdown(trade):null;
   if(exactElement){exactElement.classList.toggle('visible',!!exact);exactElement.textContent=cTraderExactPnlBreakdownText(exact);}
-  const grossElement=document.getElementById('broker-calculated-gross'),gross=locked?cTraderCalculatedGross(trade):null;
+  const grossElement=document.getElementById('broker-calculated-gross'),gross=kite?kiteFinancialPresentation(trade)?.gross:locked?cTraderCalculatedGross(trade):null;
   if(grossElement){
     grossElement.classList.toggle('visible',!!gross);
-    grossElement.textContent=gross
+    grossElement.textContent=kite&&gross?`Gross price movement: ${calculatedGrossText(gross)}. Net P&L uses Kite’s available charge estimates.`:gross
       ? `Calculated gross: ${calculatedGrossText(gross)} ${gross.currency}. Price-movement estimate only; commissions, swap and other fees are not included. It stays outside Net P&L and analytics until cTrader supplies exact net P&L.`
       : '';
   }
@@ -7659,12 +7827,14 @@ function setTradeBrokerOwnedMode(trade){
     const providerTimeZone=locked&&typeof trade?.brokerData?.providerTradeDateTimeZone==='string'?trade.brokerData.providerTradeDateTimeZone:'';
     const entryAt=locked&&typeof trade?.entryAt==='string'&&Number.isFinite(Date.parse(trade.entryAt))?trade.entryAt:'';
     dateHelp.textContent=locked
-      ? `${providerDate?`cTrader-derived date${providerTimeZone?` (${providerTimeZone})`:''}: ${providerDate}. `:''}${entryAt?`Exact open timestamp: ${entryAt}. `:''}You can adjust the journal date; broker sync will not overwrite it.`
+      ? `${providerDate?`Broker date${providerTimeZone?` (${providerTimeZone})`:''}: ${providerDate}. `:''}${entryAt?`Exact open timestamp: ${entryAt}. `:''}You can adjust the journal date; broker sync will not overwrite it.`
       : '';
   }
   const sizeLabelElement=document.querySelector('label[for-size]');
   const quantity=locked?readCTraderQuantityProjection(trade):null;
-  if(sizeLabelElement&&quantity?.unit==='base_units'){
+  if(sizeLabelElement&&kite){
+    sizeLabelElement.textContent='Executed quantity (Kite)';
+  }else if(sizeLabelElement&&quantity?.unit==='base_units'){
     const assetLabel=quantity.baseAssetName?`${quantity.baseAssetName} `:'';
     sizeLabelElement.innerHTML=`Size <span style="color:var(--text3);font-weight:400;font-size:10px">(${assetLabel}base units from cTrader; lot conversion unavailable)</span> <span style="color:var(--red)">*</span>`;
   }else if(sizeLabelElement&&quantity?.unit==='lots'){
@@ -8148,7 +8318,7 @@ async function saveTrade(){
   const existingTrade=editId?trades.find(item=>String(item.id)===String(editId)):null;
   // A cTrader edit only changes journal-owned fields. Never reinterpret its
   // provider quantity (which may be base units) through the manual lot engine.
-  const pnl=isCTraderTrade(existingTrade)
+  const pnl=isBrokerOwnedTrade(existingTrade)
     ? existingTrade.pnl
     : calculatePnL(asset,sym,dir,entry,exit,size,position,instrument);
   const cfVals={...(existingTrade?.custom||{})};
@@ -8535,7 +8705,7 @@ function acctTagCell(t){
 
 function sourceBadge(t){
   const src=(t.source||t.broker||'manual').toLowerCase();
-  if(src==='zerodha') return '<span class="badge badge-src-zerodha">Zerodha</span>';
+  if(src==='zerodha') return `<span class="badge badge-src-zerodha">${isLiveKiteTrade(t)?'Zerodha':t.ingestionMethod==='csv'?'Zerodha · CSV':'Zerodha · Historical'}</span>`;
   if(src==='ctrader') return '<span class="badge badge-src-ctrader">cTrader</span>';
   if(src==='csv')     return '<span class="badge badge-src-csv">CSV</span>';
   return '<span class="badge badge-src-manual">Manual</span>';
@@ -8550,6 +8720,7 @@ function cTraderReviewBadge(t){
 // Crypto is "units". Everything else is "unit/units".
 function getSizeLabel(trade){
   const size = getTradeSizeValue(trade) ?? 0;
+  if(isLiveKiteTrade(trade))return Number(size)===1?'unit':'units';
   const sym  = (trade.symbol || '').toUpperCase();
   const cTraderQuantity=readCTraderQuantityProjection(trade);
   if(cTraderQuantity?.unit==='base_units')return cTraderQuantity.baseAssetName?`${cTraderQuantity.baseAssetName} base units`:'base units';
@@ -8678,14 +8849,14 @@ function tradeRow(t){
       ? `<span class="pnl-pos" title="${escapeHtml(bd)}" style="cursor:help">+${pnlC}${pnl.toFixed(2)}</span>`
       : `<span class="pnl-neg" title="${escapeHtml(bd)}" style="cursor:help">-${pnlC}${Math.abs(pnl).toFixed(2)}</span>`;
   const authorityBadge=financialPresentation?.kind==='manual_reported'?'<span class="pnl-estimate-badge" title="Journal-reported P&L; not broker-exact">journal</span>':'';
-  const estimatedNetTitle='Estimated net P&L: calculated gross price movement plus observed opening/closing execution commissions and disclosed swap/conversion/other-charge assumptions. Exact broker net supersedes it automatically when available.';
+  const estimatedNetTitle=isLiveKiteTrade(t)?'Estimated net P&L from executed fills and Kite’s virtual contract note. Final statement charges may differ.':'Estimated net P&L: calculated gross price movement plus observed opening/closing execution commissions and disclosed swap/conversion/other-charge assumptions. Exact broker net supersedes it automatically when available.';
   const displayedPnlStr=financialPresentation?.kind==='estimated_net'
     ? `<span class="pnl-gross-estimate" title="${estimatedNetTitle}"><span class="${financialPresentation.amount>0?'pnl-pos':financialPresentation.amount<0?'pnl-neg':'pnl-neu'}">${financialPresentation.amount>0?'+':financialPresentation.amount<0?'-':''}${pnlC}${Math.abs(financialPresentation.amount).toFixed(2)}</span><span class="pnl-estimate-badge" aria-label="Estimated net P&L">est.</span></span>`
     : financialPresentation?.kind==='estimated_gross'
       ? '<span style="color:var(--text3)" title="Gross price movement is available, but fees are incomplete; net P&L is withheld.">Net pending</span>'
       : `${pnlStr}${authorityBadge}`;
   const feesStr=feesPresentation
-    ? `<span class="fees-charges-neutral" title="${feesPresentation.isEstimate?'Estimated combined opening/closing commission, swap, conversion fee and other attributable charges.':'Exact combined commission, swap and conversion fee from cTrader close details.'}">${feesPresentation.amount>0?'+':feesPresentation.amount<0?'-':''}${escapeHtml(calculatedGrossCurrencyPrefix(feesPresentation.currency))}${Math.abs(feesPresentation.amount).toFixed(2)}</span>${feesPresentation.isEstimate?'<span class="pnl-estimate-badge" aria-label="Estimated fees and charges">est.</span>':''}`
+    ? `<span class="fees-charges-neutral" title="${isLiveKiteTrade(t)?'Estimated brokerage, exchange charges, taxes and duties from Kite.':feesPresentation.isEstimate?'Estimated combined opening/closing commission, swap, conversion fee and other attributable charges.':'Exact combined commission, swap and conversion fee from cTrader close details.'}">${feesPresentation.amount>0?'+':feesPresentation.amount<0?'-':''}${escapeHtml(calculatedGrossCurrencyPrefix(feesPresentation.currency))}${Math.abs(feesPresentation.amount).toFixed(2)}</span>${feesPresentation.isEstimate?'<span class="pnl-estimate-badge" aria-label="Estimated fees and charges">est.</span>':''}`
     : '<span style="color:var(--text3)" title="Combined fees and charges are unavailable for this row.">—</span>';
 
   const symCell = isOpen
@@ -9343,7 +9514,8 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
   }).join('; ');
   const tradeHeaders=['Journal Date','Opened At (UTC)','Closed At (UTC)','Duration Seconds','Trade ID','External Trade Key','Position ID','Broker Connection ID','Account','Account ID','Source','Symbol','Direction','Entry','Exit','Size','Size Unit','Position Status','Gross P&L','Commission','Swap','Conversion Fee','Other Attributed Charges','Broker Net P&L','Manual Reported P&L','Estimated Gross','Estimated Fees & Charges','Estimated Net P&L','Currency','Financial Status','P&L Authority','P&L Method','Component Coverage','Strategy','Setup','Grade','Emotion','Notes','Other Charge Attribution','Entry Exact Text','Exit Exact Text','Size Exact Text','Gross Exact Text','Commission Exact Text','Swap Exact Text','Conversion Fee Exact Text','Broker Net Exact Text','Manual Reported Exact Text','Estimated Gross Exact Text','Estimated Fees Exact Text','Estimated Net Exact Text','Money Digits','Quantity Projection Unit','Quantity Lots Exact Text','Quantity Base Units Exact Text','Quantity Projection Value Exact Text'];
   const tradeRows=source.map(trade=>{
-    const presentation=tradeFinancialPresentation(trade),breakdown=presentation?.breakdown||null,estimated=cTraderEstimatedNet(trade),grossEstimate=cTraderCalculatedGross(trade),pb=trade?.custom?.playbook||{};
+    const presentation=tradeFinancialPresentation(trade),breakdown=presentation?.breakdown||null,kite=isLiveKiteTrade(trade),pb=trade?.custom?.playbook||{};
+    const estimated=kite?presentation?.estimatedNet:cTraderEstimatedNet(trade),grossEstimate=kite?presentation?.gross:cTraderCalculatedGross(trade);
     const gross=breakdown?Number(breakdown.gross):null,commission=breakdown?Number(breakdown.commission):null,swap=breakdown?Number(breakdown.swap):null,conversionFee=breakdown?Number(breakdown.conversionFee):null;
     const financialStatus=presentation?.kind||(tradeIsOpen(trade)?'open_unrealized':'pnl_unavailable');
     return [
@@ -9353,8 +9525,8 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
       xlsxNumber(gross,'money'),xlsxNumber(commission,'money'),xlsxNumber(swap,'money'),xlsxNumber(conversionFee,'money'),null,
       presentation?.isBrokerNet?xlsxNumber(presentation.amount,'money'):null,presentation?.kind==='manual_reported'?xlsxNumber(presentation.amount,'money'):null,xlsxNumber(grossEstimate?.valueText,'money'),xlsxNumber(estimated?.fees,'money'),xlsxNumber(estimated?.amount,'money'),
       presentation?.currency||tradePnlCurrency(trade)||'',financialStatus,xlsxText(trade?.brokerData?.pnlAuthority||presentation?.authority),xlsxText(trade?.brokerData?.pnlMethod),
-      breakdown?'Exact broker net and components':presentation?.isBrokerNet?'Exact broker net; component breakdown unavailable':presentation?.kind==='estimated_net'?'Estimated net using observed execution commissions and disclosed fee assumptions':presentation?.isEstimate?'Calculated gross only; fee estimate unavailable':presentation?.kind==='manual_reported'?'Journal-reported; not broker exact':'Unavailable',
-      xlsxText(trade.strategy),xlsxText(pb.setup),xlsxText(pb.grade),xlsxText(trade.emotion),xlsxText(trade.notes),'Not attributed by cTrader; see Account Adjustments',
+      breakdown?'Exact broker net and components':presentation?.isBrokerNet?'Exact broker net; component breakdown unavailable':presentation?.kind==='estimated_net'?(kite?'Estimated net using Kite virtual contract note':'Estimated net using observed execution commissions and disclosed fee assumptions'):presentation?.isEstimate?'Calculated gross only; fee estimate unavailable':presentation?.kind==='manual_reported'?'Journal-reported; not broker exact':'Unavailable',
+      xlsxText(trade.strategy),xlsxText(pb.setup),xlsxText(pb.grade),xlsxText(trade.emotion),xlsxText(trade.notes),kite?'Estimated per executed order; see Zerodha Charges':'Not attributed by cTrader; see Account Adjustments',
       xlsxExactText(trade?.exact?.entry??trade.entry),xlsxExactText(trade?.exact?.exit??trade.exit),xlsxExactText(trade?.exact?.size??trade.size),xlsxExactText(breakdown?.gross),xlsxExactText(breakdown?.commission),xlsxExactText(breakdown?.swap),xlsxExactText(breakdown?.conversionFee),
       presentation?.isBrokerNet?xlsxExactText(trade?.exact?.pnl??trade.pnl):'',presentation?.kind==='manual_reported'?xlsxExactText(trade?.exact?.pnl??trade.pnl):'',xlsxExactText(grossEstimate?.valueText),xlsxExactText(estimated?.feesValueText),xlsxExactText(estimated?.valueText),xlsxExactText(trade?.brokerData?.accountMoneyDigits),
       xlsxText(trade?.brokerData?.quantityProjection?.unit),xlsxExactText(trade?.brokerData?.quantityProjection?.lots),xlsxExactText(trade?.brokerData?.quantityProjection?.baseUnits),xlsxExactText(trade?.brokerData?.quantityProjection?.value),
@@ -9364,12 +9536,18 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
   const eventHeaders=['Close Date','Executed At (UTC)','Trade ID','External Trade Key','Position ID','Execution ID','Account','Symbol','Direction','Closed Volume Cents','Price','Gross P&L','Commission','Swap','Conversion Fee','Other Attributed Charges','Broker Net P&L','Estimated Gross','Estimated Fees & Charges','Estimated Net P&L','Currency','Financial Status','Ledger Fallback','Other Charge Attribution','Closed Volume Cents Exact Text','Price Exact Text','Gross Exact Text','Commission Exact Text','Swap Exact Text','Conversion Fee Exact Text','Broker Net Exact Text','Money Digits'];
   const ledger=financialPresentationLedgerForTrades(source);
   const eventRows=ledger.map(row=>{
-    const event=row.realizedEvent||{},isEstimate=row.financialIsEstimate;
+    const event=row.realizedEvent||{},isEstimate=row.financialIsEstimate,kite=isLiveKiteTrade(row),isEstimatedNet=row.financialKind==='estimated_net';
     return [xlsxDate(row.ledgerDate,true),xlsxDate(event.executedAt),xlsxExactText(row.id||row.recordId),xlsxExactText(row.externalTradeKey),xlsxExactText(row?.brokerData?.positionId||row.brokerTradeId),xlsxExactText(event.executionId),acctName(row.accountId||''),xlsxText(row.symbol),xlsxText(row.direction),xlsxNumber(event.closedVolumeCents),xlsxNumber(event.price),
       xlsxNumber(isEstimate?(event.grossPnl??row.ledgerPnl):event.grossProfit,'money'),xlsxNumber(isEstimate?null:event.commission,'money'),xlsxNumber(isEstimate?null:event.swap,'money'),xlsxNumber(isEstimate?null:event.pnlConversionFee,'money'),null,
-      isEstimate?null:xlsxNumber(row.ledgerPnl,'money'),isEstimate?xlsxNumber(event.grossPnl??null,'money'):null,isEstimate?xlsxNumber(Number(row.ledgerPnl)-Number(event.grossPnl??row.ledgerPnl),'money'):null,isEstimate?xlsxNumber(row.ledgerPnl,'money'):null,tradePnlCurrency(row)||'',row.financialKind,event.ledgerFallback===true,'Not attributed by cTrader',
+      isEstimate?null:xlsxNumber(row.ledgerPnl,'money'),isEstimate?xlsxNumber(event.grossPnl??null,'money'):null,isEstimatedNet?xlsxNumber(kite?event.feesAndCharges:Number(row.ledgerPnl)-Number(event.grossPnl??row.ledgerPnl),'money'):null,isEstimatedNet?xlsxNumber(row.ledgerPnl,'money'):null,tradePnlCurrency(row)||'',row.financialKind,event.ledgerFallback===true,kite?'Kite virtual contract note estimate':'Not attributed by cTrader',
       xlsxExactText(event.closedVolumeCents),xlsxExactText(event.price),xlsxExactText(isEstimate?(event.grossPnl??row.ledgerPnl):event.grossProfit),xlsxExactText(isEstimate?'':event.commission),xlsxExactText(isEstimate?'':event.swap),xlsxExactText(isEstimate?'':event.pnlConversionFee),xlsxExactText(isEstimate?'':event.pnl??row.ledgerPnl),xlsxExactText(row?.brokerData?.accountMoneyDigits),
     ];
+  });
+  const kiteCharges=source.filter(isLiveKiteTrade).map(trade=>{
+    const charges=trade.brokerData?.estimatedCharges;
+    return [xlsxExactText(trade.id||trade.recordId),acctName(trade.accountId||''),xlsxText(trade.symbol),'INR',
+      ...['brokerage','transactionTax','stampDuty','exchangeTurnoverCharge','sebiTurnoverCharge','gst','total'].map(key=>xlsxNumber(charges?.[key],'money')),
+      charges?'Kite virtual contract note estimate':'Charges unavailable'];
   });
 
   const adjustmentHeaders=['Occurred At (UTC)','Cash-flow ID','Connection ID','Account ID','Operation','Category','Amount','Balance','Equity','Currency','Money Digits','Scaling Status','Position Attribution','Included In Trade P&L','Ledger Complete','Amount Exact Text','Balance Exact Text','Equity Exact Text','Raw Amount Units','Raw Balance Units','Raw Equity Units','Balance Version','Money Digits Source'];
@@ -9386,7 +9564,7 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
   const addQuality=(severity,code,row,explanation,amount=null,status='')=>quality.push([severity,code,xlsxExactText(row?.trade?.id||row?.id||row?.balanceHistoryId),xlsxText(row?.trade?acctName(row.trade.accountId||''):row?.mappedAccountId),xlsxText(row?.trade?.symbol||row?.symbol),xlsxNumber(amount,'money'),xlsxText(row?.presentation?.currency||row?.currency),status||xlsxText(row?.presentation?.kind),explanation]);
   scope.manualExcluded.forEach(row=>addQuality('Warning','MANUAL_EXCLUDED_FROM_BROKER_TOTAL',row,'Journal-reported P&L is retained for review but excluded from broker Overall P&L until it is reconciled.',row.presentation.amount));
   scope.included.filter(row=>row.presentation.kind==='manual_reported').forEach(row=>addQuality('Info','MANUAL_REPORTED',row,'Manual-only account value; this is journal-reported, not broker-exact.',row.presentation.amount));
-  scope.estimated.forEach(row=>addQuality('Warning',row.presentation.kind==='estimated_net'?'ESTIMATED_NET':'ESTIMATED_GROSS',row,row.presentation.kind==='estimated_net'?'Net P&L is provisional: execution commissions are observed, while disclosed swap/conversion/other-charge assumptions remain estimated.':'Calculated price-movement gross is provisional and fees are unavailable.',row.presentation.amount));
+  scope.estimated.forEach(row=>addQuality('Warning',row.presentation.kind==='estimated_net'?'ESTIMATED_NET':'ESTIMATED_GROSS',row,isLiveKiteTrade(row.trade)?'Net P&L uses estimated Kite virtual contract note charges. Refer to official statements for final charges.':row.presentation.kind==='estimated_net'?'Net P&L is provisional: execution commissions are observed, while disclosed swap/conversion/other-charge assumptions remain estimated.':'Calculated price-movement gross is provisional and fees are unavailable.',row.presentation.amount));
   scope.unavailable.forEach(row=>addQuality('Warning','PNL_UNAVAILABLE',row,'Closed position has no accepted exact broker net or calculated gross.'));
   scope.included.filter(row=>row.presentation.isBrokerNet&&!row.presentation.breakdown).forEach(row=>addQuality('Warning','COMPONENT_BREAKDOWN_UNAVAILABLE',row,'Broker net is exact, but gross/commission/swap/conversion components are not all available.',row.presentation.amount));
   ledger.filter(row=>row.realizedEvent?.ledgerFallback).forEach(row=>addQuality('Warning','REALIZED_EVENT_FALLBACK',row,'Provider event rows did not reconcile to the canonical exact net; one canonical close-date ledger row was used.',row.ledgerPnl,row.financialKind));
@@ -9437,15 +9615,20 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
     summaryRows.push([xlsxHeader(`Financial reconciliation — ${currency||'currency unavailable'}`),xlsxHeader('Amount'),xlsxHeader('Currency'),xlsxHeader('Source / check')]);
     const start=summaryRows.length+1;
     const criterion=`"${currency}"`;
-    summaryRows.push(['Gross P&L',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!S2:S${lastTrade})`,true),currency,'Exact component rows only']);
-    summaryRows.push(['Swap',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!U2:U${lastTrade})`,true),currency,'Provider signed amount']);
-    summaryRows.push(['Commission',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!T2:T${lastTrade})`,true),currency,'Provider signed amount']);
-    summaryRows.push(['Conversion fee',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!V2:V${lastTrade})`,true),currency,'Positive charge; subtracted']);
+    const tradeCurrencyTotal=column=>xlsxFormula(`=SUMIF('Trades'!AC2:AC${lastTrade},${criterion},'Trades'!${column}2:${column}${lastTrade})`,true);
+    summaryRows.push(['Gross P&L',tradeCurrencyTotal('S'),currency,'Exact component rows only']);
+    summaryRows.push(['Swap',tradeCurrencyTotal('U'),currency,'Provider signed amount']);
+    summaryRows.push(['Commission',tradeCurrencyTotal('T'),currency,'Provider signed amount']);
+    summaryRows.push(['Conversion fee',tradeCurrencyTotal('V'),currency,'Positive charge; subtracted']);
     summaryRows.push(['Reconciled component net',xlsxFormula(`=B${start}+B${start+1}+B${start+2}-B${start+3}`,true),currency,'Gross + swap + commission − conversion fee']);
-    summaryRows.push([brokerPnlComplete===false?'Known broker trade net (subtotal)':'Broker trade net',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!X2:X${lastTrade})`,true),currency,brokerPnlComplete===false?'Accepted provider-exact rows only; Overall P&L is withheld':'Accepted provider-exact net']);
+    summaryRows.push([brokerPnlComplete===false?'Known broker trade net (subtotal)':'Broker trade net',tradeCurrencyTotal('X'),currency,brokerPnlComplete===false?'Accepted provider-exact rows only; Overall P&L is withheld':'Accepted provider-exact net']);
     summaryRows.push(['Component residual',xlsxFormula(`=B${start+5}-B${start+4}`,true),currency,'Zero only when every exact-net row has complete components']);
-    summaryRows.push(['Manual reported',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!Y2:Y${lastTrade})`,true),currency,'Never mixed into broker-tracked Overall P&L']);
-    summaryRows.push(['Estimated gross',xlsxFormula(`=SUMIF('Trades'!AA2:AA${lastTrade},${criterion},'Trades'!Z2:Z${lastTrade})`,true),currency,'Provisional; excluded from Overall P&L']);
+    summaryRows.push(['Manual reported',tradeCurrencyTotal('Y'),currency,'Journal-reported rows']);
+    summaryRows.push(['Estimated gross',tradeCurrencyTotal('Z'),currency,'Provisional; excluded from Overall P&L']);
+    if(currency==='INR'&&kiteCharges.length){
+      summaryRows.push(['Estimated fees and charges',tradeCurrencyTotal('AA'),currency,'Signed estimates for trades with available fee coverage']);
+      summaryRows.push(['Estimated net P&L',tradeCurrencyTotal('AB'),currency,'Provisional subtotal; excludes rows with unverified basis or unavailable fees']);
+    }
     const adjustmentAmount=(category)=>cashFlowMonetaryComplete?xlsxFormula(`=SUMIFS('Account Adjustments'!G2:G${lastAdjustment},'Account Adjustments'!J2:J${lastAdjustment},${criterion},'Account Adjustments'!F2:F${lastAdjustment},"${category}")`,true):null;
     const adjustmentSource=label=>cashFlowMonetaryComplete?label:'Withheld: at least one cash-flow row lacks row-authoritative money scale';
     summaryRows.push(['Funding cash flows',adjustmentAmount('funding'),currency,adjustmentSource('Separate from trade P&L')]);
@@ -9469,6 +9652,7 @@ function edgebookDetailedWorkbook(source,cashFlowExport){
     {name:'Realized Events',rows:[[...eventHeaders.map(xlsxHeader)],...eventRows],widths:[13,20,20,28,18,18,20,12,10,18,12,14,14,14,14,18,16,16,24,20,10,22,13,38,24,18,18,18,18,22,20,14],freezeRows:1,autoFilter:true},
     {name:'Account Adjustments',rows:[[...adjustmentHeaders.map(xlsxHeader)],...adjustmentRows],widths:[20,18,20,20,34,28,14,14,14,10,12,20,28,18,16,20,20,20,24,24,24,18,22],freezeRows:1,autoFilter:true},
     {name:'Data Quality',rows:[[...qualityHeaders.map(xlsxHeader)],...quality],widths:[12,34,24,22,14,14,10,24,70],freezeRows:1,autoFilter:true},
+    ...(kiteCharges.length?[{name:'Zerodha Charges',rows:[['Trade ID','Account','Symbol','Currency','Brokerage','STT / CTT','Stamp Duty','Exchange Charges','SEBI Turnover Charge','GST','Estimated Total','Source'].map(xlsxHeader),...kiteCharges],widths:[24,22,22,10,15,15,16,20,24,13,18,40],freezeRows:1,autoFilter:true}]:[]),
   ]};
 }
 
@@ -11024,7 +11208,7 @@ function calSelectDay(d,month=calMonth,year=calYear){
       <span style="color:${!Number.isFinite(pnl)?'var(--text3)':pnl>0?'var(--green)':pnl<0?'var(--red)':'var(--text3)'};" title="${escapeHtml(financial.issue||'Canonical realised P&L')}">${Number.isFinite(pnl)?escapeHtml(signedMoney(pnl,calCurrencySymbol())):'—'}${financial.degraded?' <span class="pnl-estimate-badge">prov.</span>':financial.estimatedCount?' <span class="pnl-estimate-badge">est.</span>':''}${pnlNote}</span>
     </div>
     ${ts.map(t=>{
-      const rowAuthority=t._calendarEstimateCount?'Calculated gross estimate; commissions, swap and other fees are excluded.':t.financialKind==='broker_exact_net'?'Broker-exact net P&L.':'Journal-reported P&L; not broker exact.';
+      const rowAuthority=t._calendarEstimateCount?(t.financialKind==='estimated_net'?'Estimated net P&L includes available broker charge estimates.':'Calculated gross estimate; fees are excluded.'):t.financialKind==='broker_exact_net'?'Broker-exact net P&L.':'Journal-reported P&L; not broker exact.';
       const rowBadge=t._calendarEstimateCount?' <span class="pnl-estimate-badge">est.</span>':t.financialKind==='manual_reported'?' <span class="pnl-estimate-badge">journal</span>':'';
       const pnlStr=tradeIsOpen(t)
         ? (t._calendarRealized?`<span style="color:${t.pnl>0?'var(--green)':t.pnl<0?'var(--red)':'var(--text3)'};">Open · realized ${escapeHtml(signedMoney(t.pnl,tradeMoneyPrefix(t)))}</span>`:'<span style="color:var(--text3)">Open</span>')
@@ -11115,7 +11299,7 @@ function hmFilteredTrades(){
     ...event,date:event.ledgerDate,pnl:event.ledgerPnl,
     _hmCellKey:`${String(event.recordId||event.id||event.externalTradeKey||'trade')}:${String(event.realizedEvent?.executionId||event.ledgerDate||index)}`,
     _hmRealizedCell:true,_hmWasOpen:tradeIsOpen(event),
-    _hmFinancialPresentation:{kind:event.financialKind,amount:event.ledgerPnl,currency:tradePnlCurrency(event)||'',isEstimate:event.financialIsEstimate,gross:event.financialIsEstimate?cTraderCalculatedGross(event):null},
+    _hmFinancialPresentation:{kind:event.financialKind,amount:event.ledgerPnl,currency:tradePnlCurrency(event)||'',isEstimate:event.financialIsEstimate},
   }));
 
   const now  = new Date();
@@ -11147,7 +11331,7 @@ function hmPnlDisplay(t){
   const ac=tradeMoneyPrefix(t),presentation=t?._hmFinancialPresentation||tradeFinancialPresentation(t);
   if(tradeIsOpen(t)&&!tradeHasPnl(t)) return {str:'Open', color:'var(--text2)'};
   if(!presentation)return {str:'No P&L',color:'var(--text2)',value:null,isEstimate:false};
-  const amount=presentation.isEstimate?calculatedGrossText(presentation.gross):(presentation.amount>=0?'+':'-')+ac+Math.abs(presentation.amount).toFixed(2);
+  const amount=presentation.isEstimate&&presentation.kind!=='estimated_net'&&presentation.gross?calculatedGrossText(presentation.gross):(presentation.amount>=0?'+':'-')+ac+Math.abs(presentation.amount).toFixed(2);
   const str=tradeIsOpen(t)?`Open · realized ${amount}`:amount;
   return {str,color:presentation.amount>=0?'var(--green)':'var(--red)',value:presentation.amount,isEstimate:presentation.isEstimate};
 }

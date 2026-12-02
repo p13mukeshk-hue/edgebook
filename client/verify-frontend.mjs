@@ -294,7 +294,7 @@ requireMatch(migrationExportSource, /const bundle=\{users:\{\[legacyUid\]:\{[\s\
 requireMatch(dataStoreSource, /saveTrades\(t\)\{[\s\S]*?window\._dataMode===['"]vps['"][\s\S]*?return this\._syncVpsTrades\(t\);[\s\S]*?return false;/, 'trade save returns false without a selected provider');
 requireMatch(dataStoreSource, /async _syncVpsTrades\(items\)[\s\S]*?const results=await Promise\.allSettled\(pending\);[\s\S]*?return failed\.length===0;/, 'trade save awaits every VPS mutation');
 requireMatch(dataStoreSource, /saveTrade\(trade\)\{[\s\S]{0,700}?_syncVpsTrades\(\[trade\]\)/, 'trade modal persists only its owned mutation');
-requireMatch(dataStoreSource, /exists&&isCTraderTrade\(trade\)[\s\S]{0,120}?cTraderJournalPatch\(trade\)/, 'existing cTrader edits send a journal-owned PATCH');
+requireMatch(dataStoreSource, /exists&&isBrokerOwnedTrade\(trade\)[\s\S]{0,120}?cTraderJournalPatch\(trade\)/, 'existing broker edits send a journal-owned PATCH');
 try {
   const { exports: journalPatch } = evaluateSecurityFixture(
     quantityProjectionSource,
@@ -1281,7 +1281,7 @@ requireMatch(app, /Merge keeps one record:[\s\S]*?chosen manual trade ID becomes
 requireMatch(app, /function liveCtraderAllowedActions[\s\S]*?candidate\.allowedActions[\s\S]*?classActions\.has/, 'live cTrader actions intersect server authorization and known classifications');
 requireMatch(app, /classification===['"]ambiguous['"][\s\S]*?Choose the manual journal trade to merge[\s\S]*?manualSelections/, 'ambiguous live cTrader match requires explicit manual selection');
 requireMatch(app, /manual\.hasStrategy[\s\S]*?manual\.hasPsychology[\s\S]*?manual\.hasNotes[\s\S]*?manual\.hasCustomFields[\s\S]*?manual\.screenshotCount/, 'live cTrader review shows preservation flags');
-requireMatch(app, /brokerFirst=isManual&&isCTraderTrade\(existing\)[\s\S]*?replace\.style\.display=brokerFirst\?['"]none['"]/, 'broker-first duplicate hides manual price replacement');
+requireMatch(app, /brokerFirst=isManual&&isCTraderTrade\(existing\)[\s\S]*?replace\.style\.display=brokerFirst\|\|kiteMatch\?['"]none['"]/, 'broker-owned duplicates hide manual price replacement');
 requireMatch(app, /action===['"]replace_prices['"]&&brokerFirst[\s\S]*?Verified cTrader facts cannot be replaced/, 'broker-first duplicate rejects forged price replacement');
 requireMatch(app, /queueBrokerFirstReconciliation[\s\S]*?\.ctrader\.sync[\s\S]*?review the match in Settings/, 'broker-first keep-both queues reconciliation review');
 
@@ -3159,8 +3159,8 @@ if (!coachingFunctions) {
   }
 }
 
-// No active Zerodha integration may remain in the app. Historical source
-// labels and CSV import support intentionally stay available.
+// Keep retired Firebase Zerodha hooks out of the app. Live Kite Personal
+// uses the authenticated VPS adapter, while historical and CSV origins remain distinct.
 for (const identifier of [
   'ZERODHA_FN',
   'connectZerodha',
@@ -3170,8 +3170,9 @@ for (const identifier of [
   'restoreZerodha',
   'reconcileZerodha',
 ]) {
-  rejectMatch(app, new RegExp(`\\b${identifier}\\b`), `live Zerodha hook ${identifier}`);
+  rejectMatch(app, new RegExp(`\\b${identifier}\\b`), `retired Zerodha hook ${identifier}`);
 }
+requireMatch(app, /id="zerodha-vps-section"[\s\S]*?id="zerodha-vps-panel"/, 'Zerodha VPS settings panel');
 requireMatch(app, /badge-src-zerodha/, 'historical Zerodha source badge');
 requireMatch(app, /BROKER_PROFILES\s*=\s*\{[\s\S]*?zerodha\s*:/, 'Zerodha CSV profile');
 requireMatch(app, /const source\s*=\s*csvState\.selectedBroker\s*===\s*['"]zerodha['"]\s*\?\s*['"]zerodha['"]\s*:\s*['"]csv['"]/, 'historical Zerodha import provenance');
@@ -3784,8 +3785,8 @@ try {
       vpsCtraderState: vpsState,
       S: { brokerAccountMap: {} },
       mappedAccountForCTraderConnection: connection => String(connection?.mappedAccountId || ''),
-      acctCur: () => '$',
-      normalizeFxCurrency: value => value === '$' || value === 'USD' ? 'USD' : /^[A-Z]{3}$/.test(String(value)) ? String(value) : null,
+      acctCur: id => id === 'kite-inr' ? '₹' : '$',
+      normalizeFxCurrency: value => value === '₹' ? 'INR' : value === '$' || value === 'USD' ? 'USD' : /^[A-Z]{3}$/.test(String(value)) ? String(value) : null,
       FxRates: { toUSD: (amount, currency) => currency === 'USD' ? Number(amount) : Number.NaN },
       isRealIsoDate: value => /^\d{4}-\d{2}-\d{2}$/.test(String(value)),
       tradeJournalDate: trade => String(trade?.date || '').slice(0, 10),
@@ -3798,6 +3799,24 @@ try {
     brokerData: { accountCurrency: 'USD', accountMoneyDigits: 2, pnlAuthority: 'provider', pnlMethod: 'provider_close_detail_money_digits', grossProfit: '14.00', commission: '-1.00', swap: '-0.25', pnlConversionFee: '0.25', pnlComponentsCoverage: { version: 1, source: 'ProtoOAClosePositionDetail', tradeLevelExact: true, grossProfit: true, brokerCommission: true, swap: true, pnlConversionFee: true, otherAccountCashFlowsIncluded: false, otherAccountCashFlowsAttribution: 'not_provided_by_position' }, realizedEvents: [{ executionId: 'close-a', executedAt: '2026-08-17T04:45:00.000Z', date: '2026-08-17', pnl: '5.00' }, { executionId: 'close-b', executedAt: '2026-08-17T05:00:00.000Z', date: '2026-08-17', pnl: '7.50' }] },
   };
   const exactPresentation = financial.tradeFinancialPresentation(baseExact);
+  const kiteTrade = {
+    id: 'kite-round-trip', accountId: 'kite-inr', sourceSystem: 'zerodha', ingestionMethod: 'api', brokerConnectionId: 'kite-connection',
+    symbol: 'RELIANCE', date: '2026-12-01', pnl: null, isOpen: false,
+    brokerData: {
+      provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1',
+      grossProfit: '550.00', feesAndCharges: '-60.00', estimatedNetPnl: '490.00',
+      realizedEvents: [
+        { executionId: 'close-kite-1', executedAt: '2026-12-01T09:00:00Z', grossPnl: '150.00', feesAndCharges: '-20.00', estimatedNetPnl: '130.00' },
+        { executionId: 'close-kite-2', executedAt: '2026-12-02T04:15:00Z', grossPnl: '400.00', feesAndCharges: '-40.00', estimatedNetPnl: '360.00' },
+      ],
+    },
+  };
+  const kiteGross = { ...kiteTrade, id: 'kite-gross', brokerData: { ...kiteTrade.brokerData, pnlAuthority: 'calculated', pnlMethod: 'zerodha_fills_gross_v1', feesAndCharges: null, estimatedNetPnl: null } };
+  const kiteView = financial.financialDisplayViewForTrades([kiteTrade, kiteGross], { accountId: 'kite-inr' });
+  if (kiteView.analysisNet !== 490 || kiteView.closedRows.length !== 1 || kiteView.unavailableValueCount !== 1
+      || JSON.stringify(kiteView.analysisLedger.map(event => [event.ledgerDate, event.displayPnl])) !== JSON.stringify([['2026-12-01', 130], ['2026-12-02', 360]])) {
+    failures.push('Zerodha analytics did not preserve one closed outcome, separate INR closing events, and gross-only exclusion');
+  }
   if (exactPresentation?.kind !== 'broker_exact_net' || !exactPresentation?.breakdown || exactPresentation.breakdown.net !== '12.50') failures.push('Complete provider close-detail net/breakdown was not accepted canonically');
   for (const method of ['provider_explicit_net_cents', 'provider_mixed_exact_money']) {
     const trade = { ...baseExact, id: method, brokerData: { ...baseExact.brokerData, pnlMethod: method, pnlComponentsCoverage: {}, grossProfit: null, commission: null, swap: null, pnlConversionFee: null } };
@@ -4033,6 +4052,7 @@ try {
       activePageAcct: { journal: 'all' }, S: { accounts: [{ id: 'account-1', name: 'Master' }] },
       financialPresentationLedgerForTrades: source => source.flatMap(trade => trade._ledger || []),
       financialScopeForTrades: scopeFor, tradeFinancialPresentation: trade => trade._presentation || null,
+      isLiveKiteTrade: () => false,
       tradeJournalDate: trade => trade.date, tradeDurationSeconds: trade => trade.durationSeconds,
       tradeIsOpen: trade => trade.isOpen === true, getTradeSizeValue: trade => trade.size, getSizeLabel: () => 'base units',
       tradePnlCurrency: trade => trade._presentation?.currency || trade.brokerData?.accountCurrency || 'USD',

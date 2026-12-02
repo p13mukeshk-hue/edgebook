@@ -52,7 +52,7 @@ requireText(rehearsalComposeFixture, /^CTRADER_MCP_ENABLED=false$/m, 'MCP compat
 requireText(runtimeEnvExample, /^# https:\/\/edgebook\.trade\/api\/auth\/ctrader\/callback$/m, 'canonical cTrader callback documented without creating a partial example');
 requireText(runtimeEnvExample, /^# CTRADER_ENCRYPTION_KEYS='\{"1":"<43-character-base64url-key>"\}'$/m, 'single-quoted cTrader keyring example');
 
-const worker = serviceBlock(compose, 'worker', 'migrate');
+const worker = serviceBlock(compose, 'worker', 'zerodha-worker');
 requireText(worker, /profiles:\s*\[["']writer["']\]/, 'writer profile gate');
 requireText(worker, /command:\s*\[["']node["'],\s*["']dist\/ctrader\/worker\.js["']\]/, 'dedicated cTrader worker');
 rejectText(worker, /MIGRATION_DATABASE_URL|POSTGRES_SUPERUSER_PASSWORD|EDGEBOOK_DB_OWNER_PASSWORD/, 'worker receives database administration secret');
@@ -60,6 +60,13 @@ for (const variable of ['CTRADER_CLIENT_ID', 'CTRADER_CLIENT_SECRET', 'CTRADER_R
   requireText(worker, new RegExp(`${variable}:\\s*\\$\\{${variable}:-\\}`), `inactive worker interpolation is blank-safe for ${variable}`);
 }
 requireText(worker, /CTRADER_MCP_ENABLED:\s*\$\{CTRADER_MCP_ENABLED:-false\}/, 'worker receives explicit MCP compatibility flag');
+const kiteWorker = serviceBlock(compose, 'zerodha-worker', 'migrate');
+requireText(kiteWorker, /profiles:\s*\["zerodha"\]/, 'Zerodha worker profile gate');
+requireText(kiteWorker, /command:\s*\["node",\s*"dist\/zerodha\/worker\.js"\]/, 'independent Zerodha worker entrypoint');
+for (const service of [api, kiteWorker]) {
+  requireText(service, /ZERODHA_ENABLED:\s*\$\{ZERODHA_ENABLED:-false\}/, 'Zerodha requires explicit activation');
+}
+rejectText(kiteWorker, /MIGRATION_DATABASE_URL|POSTGRES_SUPERUSER_PASSWORD|EDGEBOOK_DB_OWNER_PASSWORD|CTRADER_CLIENT_ID|CTRADER_CLIENT_SECRET|ports:/, 'Zerodha worker receives unrelated secrets or host ports');
 requireText(read('server/src/ctrader/worker.ts'), /if \(!config\.cTrader\.available\)\s*\{?\s*throw new Error\(/, 'activated worker fails closed without an enabled cTrader connection mode');
 const renderedWorkerGate = read('deploy/vps/scripts/verify-rendered-worker-env.mjs');
 for (const requirement of ['CTRADER_MCP_ENABLED', 'CTRADER_ENCRYPTION_KEYS', 'CTRADER_ACTIVE_KEY_VERSION', 'SCHEDULER_ENABLED']) {
@@ -89,8 +96,9 @@ requireText(moneyDigitsMigration, /SET LOCAL statement_timeout\s*=\s*'15min';/, 
 const requiredMigrationSource = read('server/src/modules/system/routes.ts');
 const migration008Index = requiredMigrationSource.indexOf('008_ctrader_account_cash_flows.sql');
 const migration009Index = requiredMigrationSource.indexOf('009_ctrader_message_local_money_digits.sql');
+const migration010Index = requiredMigrationSource.indexOf('010_zerodha_sync.sql');
 const migration900Index = requiredMigrationSource.indexOf('900_legacy_firebase_archive.sql');
-if (migration008Index < 0 || migration009Index <= migration008Index || migration900Index <= migration009Index) failures.push('Required migration readiness order must apply 009 after 008 and before legacy archive migration');
+if (migration008Index < 0 || migration009Index <= migration008Index || migration010Index <= migration009Index || migration900Index <= migration010Index) failures.push('Readiness migration list must include 008, 009 and 010 before 900');
 requireText(read('server/src/db/migrate.ts'), /readdir\(migrationsDirectory\)[\s\S]*\.sort\(\(left, right\) => left\.localeCompare\(right\)\)/, 'migration runner applies numbered SQL files in deterministic order');
 
 const cleanup = serviceBlock(compose, 'cleanup', null);
@@ -113,7 +121,8 @@ requireText(tmpfiles, /^d \/run\/edgebook 0750 root root -$/m, 'volatile mainten
 for (const directory of ['input', 'output']) {
   requireText(tmpfiles, new RegExp(`^d \/srv\/edgebook-migration\/${directory} 0700 12001 12001 -$`, 'm'), `private migration ${directory} directory`);
 }
-requireText(stackUnit, /^ExecStop=.*--profile writer stop --timeout 30 worker api postgres$/m, 'stack stop always includes profiled worker');
+requireText(stackUnit, /^ExecStop=.*--profile writer --profile zerodha stop --timeout 30 worker zerodha-worker api postgres$/m, 'stack stop includes both broker workers');
+requireText(backupScript, /for service in api worker zerodha-worker;/, 'backup freezes both broker workers');
 
 const nginx = read('deploy/vps/nginx/edgebook.conf');
 requireText(nginx, /server_name\s+www\.edgebook\.trade;/, 'www canonical redirect server');
@@ -121,6 +130,8 @@ requireText(nginx, /location = \/api\/events\s*\{[\s\S]*?proxy_buffering off;[\s
 requireText(nginx, /~\^\/api\/\s+"private, no-store";/, 'API response no-store cache map');
 requireText(nginx, /\/api\/events\s+"private, no-store, no-transform";/, 'SSE no-store/no-transform cache map');
 requireText(nginx, /location = \/api\/auth\/ctrader\/callback\s*\{[\s\S]*?access_log off;/, 'OAuth callback access logging disabled');
+const kiteCallbackBlocks = [...nginx.matchAll(/location = \/api\/auth\/zerodha\/callback\s*\{([^}]*)\}/g)];
+if (kiteCallbackBlocks.length !== 3 || kiteCallbackBlocks.some(match => !match[1].includes('access_log off;'))) failures.push('Zerodha callback must suppress access logging on every site origin');
 requireText(nginx, /proxy_set_header X-Forwarded-For \$remote_addr;/, 'unspoofable forwarded client IP');
 requireText(nginx, /proxy_set_header Host edgebook\.trade;/, 'canonical upstream Host');
 requireText(nginx, /proxy_set_header X-Forwarded-Proto https;/, 'fixed HTTPS forwarded protocol');
@@ -172,7 +183,7 @@ requireText(migrationHelper, /\^\/opt\/edgebook\/releases\//, 'migration helper 
 requireText(migrationHelper, /env_file["']? == \/etc\/edgebook\/edgebook\.env/, 'migration helper fixed secret env file');
 requireText(migrationHelper, /image_tag["']? != latest[\s\S]*image_tag["']? != local/, 'migration helper rejects mutable image tags');
 requireText(migrationHelper, /seven-character lowercase Git commit prefix/, 'migration helper requires Git-bound image tag');
-requireText(migrationHelper, /com\.docker\.compose\.project=edgebook[\s\S]*api\|worker\)/, 'migration helper refuses running API/worker containers across releases');
+requireText(migrationHelper, /com\.docker\.compose\.project=edgebook[\s\S]*api\|worker\|zerodha-worker\)/, 'migration helper refuses running API or worker containers across releases');
 requireText(migrationHelper, /\$postgres_health["']? == healthy/, 'migration helper requires healthy PostgreSQL');
 requireText(migrationHelper, /export COMPOSE_PROJECT_NAME=edgebook/, 'migration helper pins Compose project identity');
 requireText(migrationHelper, /export EDGEBOOK_IMAGE_TAG="\$image_tag"/, 'migration helper pins rendered image tag');
@@ -210,7 +221,7 @@ requireText(deployReadme, /5039ae4/, 'known incompatible rollback release warnin
 const ci = read('.github/workflows/edgebook-ci.yml');
 requireText(ci, /Exercise release compatibility gates[\s\S]*build-public\.sh[\s\S]*verify-rollback-candidate\.sh[\s\S]*tradeQuantityCompatibility/, 'CI exercises the built public compatibility marker and rollback verifier');
 requireText(ci, /Render credentialless rehearsal Compose model[\s\S]*--profile writer[\s\S]*--profile tools[\s\S]*config --format json/, 'CI renders targeted writer and tools profiles for credentialless checks');
-requireText(ci, /expectedServices\s*=\s*\[['"]api['"],\s*['"]migrate['"],\s*['"]postgres['"],\s*['"]worker['"]\]/, 'CI fails clearly when targeted rehearsal services are omitted');
+requireText(ci, /expectedServices\s*=\s*\[['"]api['"],\s*['"]migrate['"],\s*['"]postgres['"],\s*['"]worker['"],\s*['"]zerodha-worker['"]\]/, 'CI fails clearly when targeted rehearsal services are omitted');
 
 for (const page of ['app.html', 'index.html', 'landing.html']) {
   rejectText(read(page), /enableFirebaseFallback|firebase-fallback|www\.gstatic\.com\/firebasejs/, `${page} Firebase runtime dependency`);
