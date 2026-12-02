@@ -133,6 +133,12 @@ requireText(nginx, /\/api\/events\s+"private, no-store, no-transform";/, 'SSE no
 requireText(nginx, /location = \/api\/auth\/ctrader\/callback\s*\{[\s\S]*?access_log off;/, 'OAuth callback access logging disabled');
 const kiteCallbackBlocks = [...nginx.matchAll(/location = \/api\/auth\/zerodha\/callback\s*\{([^}]*)\}/g)];
 if (kiteCallbackBlocks.length !== 3 || kiteCallbackBlocks.some(match => !match[1].includes('access_log off;'))) failures.push('Zerodha callback must suppress access logging on every site origin');
+const legacyKiteCallbacks = [...nginx.matchAll(/location = \/zerodha-callback\s*\{([^}]*)\}/g)].map(match => match[1]);
+if (legacyKiteCallbacks.length !== 3 || legacyKiteCallbacks.some(block => !block.includes('access_log off;')) ||
+    legacyKiteCallbacks.filter(block => block.includes('return 404;')).length !== 2 ||
+    legacyKiteCallbacks.filter(block => block.includes('rewrite ^ /api/auth/zerodha/callback last;')).length !== 1) {
+  failures.push('Legacy Kite callback must route privately on the canonical HTTPS origin');
+}
 requireText(nginx, /proxy_set_header X-Forwarded-For \$remote_addr;/, 'unspoofable forwarded client IP');
 requireText(nginx, /proxy_set_header Host edgebook\.trade;/, 'canonical upstream Host');
 requireText(nginx, /proxy_set_header X-Forwarded-Proto https;/, 'fixed HTTPS forwarded protocol');
