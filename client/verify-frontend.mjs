@@ -363,6 +363,10 @@ requireMatch(app, /function djDayStats[\s\S]*?financialDisplayViewForTrades[\s\S
 requireMatch(app, /function tradeJournalCsv[\s\S]*?P&L Status[\s\S]*?Fees & Charges[\s\S]*?Fee Status[\s\S]*?Calculated Gross/, 'CSV financial provenance columns');
 requireMatch(app, /function tradeJournalCsv[\s\S]*?Duration Seconds/, 'CSV exact trade-duration columns');
 requireMatch(app, /const TABLE_HEADS[\s\S]*?Entry time[\s\S]*?Duration/, 'dashboard and journal trade-duration column');
+const tradeTableHeads = sourceBetween('const TABLE_HEADS', 'let _rttTimer');
+requireMatch(tradeTableHeads, /<th[^>]*>Gross P&amp;L<\/th>/, 'dashboard and journal gross P&L column');
+requireMatch(tradeTableHeads, /<th[^>]*>Fees &amp; charges<\/th>/i, 'dashboard and journal separate fees column');
+rejectMatch(tradeTableHeads, />Net P&amp;L<\/th>/, 'net P&L column in the gross trade table');
 requireMatch(app, /Average hold:[\s\S]*?timed trade/, 'analytics average holding-duration metric');
 requireMatch(app, /analytics-pnl-coverage[\s\S]*?Mixed provisional analytics[\s\S]*?estimated net value[\s\S]*?included provisionally/, 'mixed-provisional analytics estimate disclosure');
 requireMatch(duplicateResolutionSource, /const saved=await DataStore\.saveTrades\(trades\);[\s\S]*?if\(!saved\)[\s\S]*?recoverTradesAfterFailedWrite/, 'duplicate resolution waits for persistence');
@@ -1690,18 +1694,20 @@ try {
     ['broker-owned-note', { classList: { toggle() {} } }],
     ['broker-pnl-breakdown', { textContent: '', classList: { toggle() {} } }],
     ['broker-calculated-gross', { textContent: '', classList: { toggle() {} } }],
+    ['trade-pnl-details', { textContent: '', hidden: true, classList: { toggle() {} } }],
     ['t-size-label', { innerHTML: '' }],
     ...['t-asset','t-sym-select','t-sym','t-dir','t-instrument','t-position','t-strike','t-account','t-entry','t-exit','t-size','t-date','t-time']
       .map(id => [id, { disabled: false }]),
   ]);
   const { exports: review } = evaluateSecurityFixture(
-    reviewSource,
+    `${reviewSource}\n${sourceBetween('function signedMoney', 'function analyticsWeekKey')}`,
     {
       stableJson: reviewStableJson,
       normalizeFxCurrency: value => String(value||'').replace(/[^A-Za-z]/g,'').slice(0,3).toUpperCase()||null,
       acctCur: () => '$',
       vpsCtraderState: { connections: [] },
       mappedAccountForCTraderConnection: () => '',
+      updateSizeLabel() {},
       tradeIsOpen: trade => trade?.isOpen === true || (trade?.isOpen == null && trade?.exit == null && trade?.pnl == null),
       tradeHasPnl: trade => trade?.pnl !== null && trade?.pnl !== undefined && Number.isFinite(Number(trade.pnl)),
       tradeRealizedEvents: trade => trade?.pnl !== null && trade?.pnl !== undefined && Number.isFinite(Number(trade.pnl)) ? [{ executionId: `trade:${trade.id || ''}`, date: trade.date, pnl: Number(trade.pnl) }] : [],
@@ -1776,6 +1782,14 @@ try {
   if (review.cTraderExactPnlBreakdown({ ...exact, pnl: '114.6' }) !== null) failures.push('Inconsistent provider component arithmetic was presented as an exact P&L breakdown');
   review.setTradeBrokerOwnedMode(exact);
   if (!/Broker trade net[\s\S]*Separate account-level cash flows/.test(reviewElements.get('broker-pnl-breakdown').textContent)) failures.push('Trade modal did not expose exact broker P&L components separately from account cash flows');
+  review.setTradeBrokerOwnedMode({
+    sourceSystem: 'zerodha', ingestionMethod: 'api', brokerConnectionId: 'kite', isOpen: false,
+    brokerData: { provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1', grossProfit: '52.00', feesAndCharges: '-83.40', estimatedNetPnl: '-31.40' },
+  });
+  const kiteDetails = reviewElements.get('trade-pnl-details');
+  if (!/net p&l/i.test(kiteDetails.textContent) || !/estimat/i.test(kiteDetails.textContent) || !/[-−]₹31\.40/.test(kiteDetails.textContent)) failures.push('Kite trade details did not expose the estimated net after fees');
+  review.setTradeBrokerOwnedMode(null);
+  if (!kiteDetails.hidden || kiteDetails.textContent) failures.push('A new trade draft retained the preceding trade’s P&L details');
 } catch (error) {
   failures.push(`cTrader review lifecycle fixture failed: ${error.message}`);
 }
@@ -2353,15 +2367,15 @@ try {
 try {
   const account = { id: maliciousIdentifier, name: maliciousMarkup, color: '#6c63ff', currency: maliciousMarkup };
   const tradeSource = sourceBetween('function acctTagCell', 'function getBaseFilteredTrades');
+  const tradeMoneyFixtureSource = `${sourceBetween('function cTraderExactPnlBreakdown', 'function cTraderExactPnlBreakdownText')}\n${sourceBetween('function signedMoney', 'function analyticsWeekKey')}`;
   const { exports: tradeRenderer } = evaluateSecurityFixture(
-    `${securityHelperSource}\n${positionSemanticsSource}\n${screenshotLookupSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${tradeSource}`,
+    `${securityHelperSource}\n${positionSemanticsSource}\n${screenshotLookupSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${tradeMoneyFixtureSource}\n${tradeSource}`,
     {
       window: securityWindow,
       getAccount: id => id === account.id ? account : null,
       acctCur: () => maliciousMarkup,
       normalizeFxCurrency: () => null,
       pnlBreakdown: () => maliciousMarkup,
-      cTraderExactPnlBreakdown: () => null,
       cTraderTradeNeedsReview: () => false,
       FUTURES_SPECS: {},
       ASSET_LABELS: { eq: 'Equity', cx: 'Crypto', fx: 'Forex', cm: 'Commodity', ix: 'Index' },
@@ -2410,12 +2424,22 @@ try {
     brokerData: { quantityProjection: { version: 1, value: '2', unit: 'base_units', volumeScale: 'unit_cents', source: 'provider_filled_volume', baseAssetName: 'XAU' } },
   });
   if (!/>2 <[\s\S]*?>XAU base units</.test(baseUnitHtml) || />2 <[\s\S]*?>lots</.test(baseUnitHtml)) failures.push('Trade row mislabeled an unknown-contract cTrader quantity');
-  const providerMoneyHtml = tradeRenderer.tradeRow({
+  const providerNetOnly = {
     ...persistedTrade,
     id: 'ctrader-provider-currency', source: 'ctrader', pnl: 1,
-    brokerData: { accountCurrency: 'EUR' },
+    brokerData: { accountCurrency: 'EUR', pnlAuthority: 'provider', pnlMethod: 'provider_explicit_net_cents' },
+  };
+  const visibleTradeText = row => row.replace(/<[^>]*>/g, ' ');
+  if (visibleTradeText(tradeRenderer.tradeRow(providerNetOnly)).includes('+€1.00')) failures.push('Trade row showed provider net-only P&L under Gross P&L');
+  const exactProviderHtml = tradeRenderer.tradeRow({
+    ...providerNetOnly,
+    pnl: 1.25,
+    brokerData: {
+      ...providerNetOnly.brokerData, pnlMethod: 'provider_close_detail_money_digits', grossProfit: '2.50', swap: '0', commission: '-1.25', pnlConversionFee: '0',
+      pnlComponentsCoverage: { version: 1, source: 'ProtoOAClosePositionDetail', tradeLevelExact: true, grossProfit: true, brokerCommission: true, swap: true, pnlConversionFee: true, otherAccountCashFlowsIncluded: false, otherAccountCashFlowsAttribution: 'not_provided_by_position' },
+    },
   });
-  if (!providerMoneyHtml.includes('+€1.00')) failures.push('Trade row did not use authoritative cTrader account currency for provider P&L');
+  if (!/class="pnl-pos"[^>]*>\+€2\.50<\/span>/.test(exactProviderHtml) || !/class="fees-charges-neutral"[^>]*>-€1\.25<\/span>/.test(exactProviderHtml) || visibleTradeText(exactProviderHtml).includes('+€1.25')) failures.push('Trade row did not keep exact cTrader gross and fees separate in provider currency');
   const calculatedGrossTrade = {
     ...persistedTrade,
     id: 'ctrader-calculated-gross', source: 'ctrader', pnl: null, isOpen: false,
@@ -2432,15 +2456,24 @@ try {
   const calculatedGrossHtml = tradeRenderer.tradeRow(calculatedGrossTrade);
   if (!/class="fees-charges-neutral"[^>]*>-\$0\.18<\/span>/.test(calculatedGrossHtml)) failures.push('Estimated combined fees were not rendered as a neutral signed charge');
   if (/class="pnl-(?:pos|neg)"[^>]*>-\$0\.18<\/span>/.test(calculatedGrossHtml)) failures.push('Fees and charges incorrectly reused P&L red/green styling');
-  if (!/class="pnl-neg">-\$20\.68<\/span>/.test(calculatedGrossHtml)) failures.push('Estimated net loss did not use the same red signed-money treatment as manual P&L');
+  if (!/class="pnl-neg"[^>]*>-\$20\.50<\/span>/.test(calculatedGrossHtml) || visibleTradeText(calculatedGrossHtml).includes('-$20.68')) failures.push('Calculated gross loss did not use red signed-money treatment separately from net P&L');
   if (/Calc\. gross|fa-calculator/.test(calculatedGrossHtml)) failures.push('Calculated gross row kept the noisy legacy label or calculator icon');
-  if ((calculatedGrossHtml.match(/class="pnl-estimate-badge"/g)||[]).length<2 || !/observed opening\/closing execution commissions/.test(calculatedGrossHtml)) failures.push('Estimated fees/net row lost its provenance disclosure');
+  if ((visibleTradeText(calculatedGrossHtml).match(/est\./g)||[]).length<2) failures.push('Calculated gross and fees lost their separate estimate disclosures');
   const calculatedGainHtml = tradeRenderer.tradeRow({
     ...calculatedGrossTrade,
     id: 'ctrader-calculated-gain',
     brokerData: { ...calculatedGrossTrade.brokerData, calculatedGrossPnl: '28', estimatedNetPnl: '27.82' },
   });
-  if (!/class="pnl-pos">\+\$27\.82<\/span>/.test(calculatedGainHtml)) failures.push('Estimated net gain did not use the same green signed-money treatment as manual P&L');
+  if (!/class="pnl-pos"[^>]*>\+\$28\.00<\/span>/.test(calculatedGainHtml)) failures.push('Estimated gross gain did not use green signed-money styling');
+  const kiteTrade = {
+    ...persistedTrade, id: 'kite-gross-gain-net-loss', sourceSystem: 'zerodha', ingestionMethod: 'api', brokerConnectionId: 'kite',
+    pnl: null, isOpen: false, symbol: 'NIFTY26D0825600CE', asset: 'fo', direction: 'Short', entry: 238.1, exit: 237.3, size: 65,
+    brokerData: { provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1', grossProfit: '52.00', feesAndCharges: '-83.40', estimatedNetPnl: '-31.40' },
+  };
+  const kiteHtml = tradeRenderer.tradeRow(kiteTrade);
+  if (!/class="pnl-pos"[^>]*>\+₹52\.00<\/span>/.test(kiteHtml) || !/class="fees-charges-neutral"[^>]*>-₹83\.40<\/span>/.test(kiteHtml) || /[-−]₹31\.40/.test(visibleTradeText(kiteHtml)) || (visibleTradeText(kiteHtml).match(/est\./g)||[]).length!==1) failures.push('Kite winning gross, lower estimated net, and neutral estimated charges were not separated');
+  const kiteGrossOnlyHtml = tradeRenderer.tradeRow({ ...kiteTrade, brokerData: { ...kiteTrade.brokerData, pnlAuthority: 'calculated', pnlMethod: 'zerodha_fills_gross_v1', feesAndCharges: null, estimatedNetPnl: null } });
+  if (!/class="pnl-pos"[^>]*>\+₹52\.00<\/span>/.test(kiteGrossOnlyHtml) || /₹0\.00|₹83\.40/.test(visibleTradeText(kiteGrossOnlyHtml))) failures.push('Kite gross-only row hid the gross amount or misrepresented unavailable charges');
 } catch (error) {
   failures.push(`Trade-row XSS fixture failed: ${error.message}`);
 }

@@ -445,7 +445,7 @@ tr:hover td{background:rgba(255,255,255,0.018)}
 .badge-cm{background:rgba(245,166,35,0.12);color:#e8954a}
 .pnl-pos{color:var(--green);font-family:var(--font-mono);font-size:12px;font-weight:500}
 .pnl-neg{color:var(--red);font-family:var(--font-mono);font-size:12px;font-weight:500}
-.fees-charges-neutral{color:var(--text2);font-family:var(--font-mono);font-size:12px;font-weight:500}
+.fees-charges-neutral{color:var(--text2);font-family:var(--font-mono);font-size:11px;font-weight:500;white-space:nowrap}
 .pnl-neu{color:var(--text2);font-family:var(--font-mono);font-size:12px}
 .pnl-gross-estimate{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .pnl-estimate-badge{display:inline-flex;align-items:center;padding:1px 4px;border:1px solid var(--border);border-radius:999px;color:var(--text3);background:var(--bg3);font-family:var(--font-body);font-size:8px;font-weight:700;line-height:1.25;letter-spacing:.04em;text-transform:uppercase}
@@ -1262,6 +1262,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
 .broker-calculated-gross.visible,.broker-pnl-breakdown.visible{display:block}
 .trade-date-help{margin-top:5px;color:var(--text3);font-size:10px;line-height:1.45}
 .trade-date-help:empty{display:none}
+#trade-pnl-details{color:var(--text2);font-size:12px}
 </style>
 </head>
 <body>
@@ -2331,6 +2332,7 @@ html[data-auth-mode="firebase"] .ctrader-vps-only{display:none!important}
     <div class="modal-head"><div class="modal-title" id="trade-modal-title">Log a trade</div><button class="modal-close" onclick="closeModal('trade-modal')"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="modal-body">
       <div id="broker-owned-note" class="broker-owned-note"><i class="fa-solid fa-shield-halved" style="color:var(--accent2);margin-right:5px"></i> Broker prices, size, symbol and execution timestamps update from the broker. You can edit the journal date, stop loss, target, playbook, notes and screenshots.<div id="broker-pnl-breakdown" class="broker-pnl-breakdown"></div><div id="broker-calculated-gross" class="broker-calculated-gross"></div></div>
+      <div id="trade-pnl-details" class="trade-date-help" hidden></div>
       <div class="section-divider">Trade details</div>
       <div class="form-grid three" style="margin-bottom:14px">
         <div class="field" id="tf-asset"><label>Asset class</label><select id="t-asset" onchange="updateSymbolDropdown();updateSizeLabel()"><option value="eq">Equities</option><option value="cx">Crypto</option><option value="fx">Forex</option><option value="cm">Commodities</option><option value="ix">Index</option><option value="fo" id="t-asset-fo" disabled hidden>F&amp;O</option></select></div>
@@ -7522,6 +7524,32 @@ function tradeFeesAndChargesPresentation(trade,presentation=tradeFinancialPresen
   if(presentation?.kind==='estimated_net'&&Number.isFinite(presentation.feesAndCharges))return {amount:presentation.feesAndCharges,currency:presentation.currency,isEstimate:true,complete:false};
   return null;
 }
+function tradeGrossPnlPresentation(trade,presentation=tradeFinancialPresentation(trade)){
+  if(presentation?.breakdown){
+    const amount=Number(presentation.breakdown.gross);
+    if(Number.isFinite(amount))return {amount,currency:presentation.breakdown.currency,kind:'provider'};
+  }
+  if(presentation?.gross){
+    const amount=Number(presentation.gross.valueText);
+    if(Number.isFinite(amount))return {amount,currency:presentation.gross.currency,kind:isLiveKiteTrade(trade)?'executed':'calculated'};
+  }
+  const source=String(trade?.sourceSystem||trade?.source||'').toLowerCase();
+  const method=trade?.ingestionMethod;
+  // These journal entry paths calculate P&L from prices and size with no fee input.
+  const journalGross=(source==='manual'&&(!method||method==='manual'))||(['csv','zerodha'].includes(source)&&method==='csv');
+  return journalGross&&presentation?.kind==='manual_reported'&&Number.isFinite(presentation.amount)
+    ? {amount:presentation.amount,currency:presentation.currency,kind:'journal'}
+    : null;
+}
+function tradeNetPnlNote(trade,presentation){
+  if(!presentation)return '';
+  const realized=tradeIsOpen(trade)?'Realized ':'';
+  const value=signedMoney(presentation.amount,tradeMoneyPrefix(trade),2);
+  if(presentation.kind==='estimated_net')return `${realized}${realized?'estimated':'Estimated'} net P&L: ${value}`;
+  if(presentation.isBrokerNet)return `${realized}${realized?'net':'Net'} P&L: ${value}`;
+  if(presentation.kind==='manual_reported')return `Journal P&L: ${value} (charges not separately recorded)`;
+  return 'Net P&L unavailable: charges are incomplete.';
+}
 function tradeFinancialAmount(trade,{allAccounts=false,amount=tradeFinancialPresentation(trade)?.amount}={}){
   if(amount==null||!Number.isFinite(Number(amount)))return null;
   const value=allAccounts?tradePnlToUSD(trade,amount):tradePnlInAccountCurrency(trade,amount);
@@ -7878,6 +7906,17 @@ function tradeJournalDate(trade){
   if(isRealIsoDate(stored))return stored;
   return isCTraderTrade(trade)?cTraderProviderTradeDate(trade):'';
 }
+function renderTradePnlDetails(trade){
+  const element=document.getElementById('trade-pnl-details');
+  if(!element)return;
+  const presentation=trade?tradeFinancialPresentation(trade):null;
+  const gross=tradeGrossPnlPresentation(trade,presentation),fees=tradeFeesAndChargesPresentation(trade,presentation);
+  const parts=[tradeNetPnlNote(trade,presentation)];
+  if(gross&&gross.kind!=='journal')parts.push(`${gross.kind==='calculated'?'Calculated gross':'Gross P&L'}: ${signedMoney(gross.amount,calculatedGrossCurrencyPrefix(gross.currency),2)}`);
+  if(fees)parts.push(`${fees.isEstimate?'Estimated fees & charges':'Fees & charges'}: ${signedMoney(fees.amount,calculatedGrossCurrencyPrefix(fees.currency),2)}`);
+  element.textContent=parts.filter(Boolean).join(' · ');
+  element.hidden=!element.textContent;
+}
 function cTraderReviewRevision(trade){
   const events=Array.isArray(trade?.brokerData?.realizedEvents)?trade.brokerData.realizedEvents:[];
   return stableJson({
@@ -7893,6 +7932,7 @@ function cTraderTradeNeedsReview(trade){
 }
 function setTradeBrokerOwnedMode(trade){
   const kite=isLiveKiteTrade(trade),locked=isBrokerOwnedTrade(trade);
+  renderTradePnlDetails(trade);
   CTRADER_OWNED_FORM_IDS.forEach(id=>{const element=document.getElementById(id);if(element)element.disabled=locked;});
   document.getElementById('broker-owned-note')?.classList.toggle('visible',locked);
   const exactElement=document.getElementById('broker-pnl-breakdown'),exact=locked?cTraderExactPnlBreakdown(trade):null;
@@ -7900,7 +7940,7 @@ function setTradeBrokerOwnedMode(trade){
   const grossElement=document.getElementById('broker-calculated-gross'),gross=kite?kiteFinancialPresentation(trade)?.gross:locked?cTraderCalculatedGross(trade):null;
   if(grossElement){
     grossElement.classList.toggle('visible',!!gross);
-    grossElement.textContent=kite&&gross?`Gross price movement: ${calculatedGrossText(gross)}. Net P&L uses Kite’s available charge estimates.`:gross
+    grossElement.textContent=kite&&gross?`Gross P&L is calculated from Kite fills. ${kiteFinancialPresentation(trade)?.kind==='estimated_net'?'Charges are estimated from Kite’s virtual contract note. Final charges may differ.':'A net figure is unavailable until charges can be estimated.'}`:gross
       ? `Calculated gross: ${calculatedGrossText(gross)} ${gross.currency}. Price-movement estimate only; commissions, swap and other fees are not included. It stays outside Net P&L and analytics until cTrader supplies exact net P&L.`
       : '';
   }
@@ -8908,9 +8948,8 @@ function refreshTradeRiskRewardPreview(){
 
 function tradeRow(t,overlap=''){
   const c      = escapeHtml(acctCur(t.accountId));
-  const pnlC   = escapeHtml(tradeMoneyPrefix(t));
-  const pnl    = (t.pnl !== undefined && t.pnl !== null) ? t.pnl : null;
   const financialPresentation=tradeFinancialPresentation(t);
+  const grossPresentation=tradeGrossPnlPresentation(t,financialPresentation);
   const feesPresentation=tradeFeesAndChargesPresentation(t,financialPresentation);
   const rawSym = String(t.symbol || '—').toUpperCase();
   const sym    = escapeHtml(rawSym);
@@ -8923,32 +8962,21 @@ function tradeRow(t,overlap=''){
   const date   = tradeJournalDate(t)||'—';
   const duration=tradeDurationText(t);
 
-  const bd       = pnlBreakdown(t);
-  const futSpec  = FUTURES_SPECS[rawSym];
   const szLabel  = getSizeLabel(t);
   const decimals = asset==='fx' ? 4 : 2;
 
   const isOpen = tradeIsOpen(t);
-  const pnlStr = isOpen&&pnl===null
-    ? '<span class="badge-open"><span class="badge-open-dot"></span><span style="color:#ffe066;position:relative;z-index:1;text-shadow:0 0 8px rgba(255,224,102,0.7)">Open</span></span>'
-    : isOpen
-      ? `<span class="${pnl>=0?'pnl-pos':'pnl-neg'}" title="Open position · realized P&L" style="cursor:help">Open · realized ${pnl>=0?'+':'-'}${pnlC}${Math.abs(pnl).toFixed(2)}</span>`
-      : pnl===null
-        ? '<span style="color:var(--text3)">No P&L</span>'
-      : pnl >= 0
-      ? `<span class="pnl-pos" title="${escapeHtml(bd)}" style="cursor:help">+${pnlC}${pnl.toFixed(2)}</span>`
-      : `<span class="pnl-neg" title="${escapeHtml(bd)}" style="cursor:help">-${pnlC}${Math.abs(pnl).toFixed(2)}</span>`;
-  const authorityBadge=financialPresentation?.kind==='manual_reported'?'<span class="pnl-estimate-badge" title="Journal-reported P&L; not broker-exact">journal</span>':'';
-  const estimatedNetTitle=isLiveKiteTrade(t)?'Estimated net P&L from executed fills and Kite’s virtual contract note. Final statement charges may differ.':'Estimated net P&L: calculated gross price movement plus observed opening/closing execution commissions and disclosed swap/conversion/other-charge assumptions. Exact broker net supersedes it automatically when available.';
-  const displayedPnlStr=overlap
+  const netNote=tradeNetPnlNote(t,financialPresentation);
+  const grossNote=({provider:'Broker-reported gross P&L before charges.',executed:'Gross P&L from executed Kite fills, before charges.',calculated:'Estimated gross price movement before charges.',journal:'Calculated from journal entry, exit and size. Charges are not separately recorded.'})[grossPresentation?.kind];
+  const grossTitle=escapeHtml([grossNote||(isOpen?'No realized gross P&L available yet.':'Gross P&L is unavailable.'),isOpen&&grossPresentation?'Realized closes only.':'',netNote].filter(Boolean).join(' '));
+  const grossBadge=grossPresentation?.kind==='calculated'?'<span class="pnl-estimate-badge" aria-label="Estimated gross P&L">est.</span>':'';
+  const displayedGrossStr=overlap
     ? `<span class="pnl-estimate-badge" title="${overlap==='matched'?'This CSV row matches synced Zerodha fills.':'This CSV row may duplicate synced Zerodha fills.'} It remains in the journal but is excluded from totals. Compare with the Zerodha tradebook before adjusting any entries.">Overlap · excluded</span>`
-    : financialPresentation?.kind==='estimated_net'
-    ? `<span class="pnl-gross-estimate" title="${estimatedNetTitle}"><span class="${financialPresentation.amount>0?'pnl-pos':financialPresentation.amount<0?'pnl-neg':'pnl-neu'}">${financialPresentation.amount>0?'+':financialPresentation.amount<0?'-':''}${pnlC}${Math.abs(financialPresentation.amount).toFixed(2)}</span><span class="pnl-estimate-badge" aria-label="Estimated net P&L">est.</span></span>`
-    : financialPresentation?.kind==='estimated_gross'
-      ? '<span style="color:var(--text3)" title="Gross price movement is available, but fees are incomplete; net P&L is withheld.">Net pending</span>'
-      : `${pnlStr}${authorityBadge}`;
+    : grossPresentation
+      ? `<span class="pnl-gross-estimate" title="${grossTitle}"><span class="${grossPresentation.amount>0?'pnl-pos':grossPresentation.amount<0?'pnl-neg':'pnl-neu'}">${escapeHtml(signedMoney(grossPresentation.amount,grossPresentation.currency?calculatedGrossCurrencyPrefix(grossPresentation.currency):tradeMoneyPrefix(t),2))}</span>${grossBadge}</span>`
+      : `<span class="pnl-neu" title="${grossTitle}">—</span>`;
   const feesStr=feesPresentation
-    ? `<span class="fees-charges-neutral" title="${isLiveKiteTrade(t)?'Estimated brokerage, exchange charges, taxes and duties from Kite.':feesPresentation.isEstimate?'Estimated combined opening/closing commission, swap, conversion fee and other attributable charges.':'Exact combined commission, swap and conversion fee from cTrader close details.'}">${feesPresentation.amount>0?'+':feesPresentation.amount<0?'-':''}${escapeHtml(calculatedGrossCurrencyPrefix(feesPresentation.currency))}${Math.abs(feesPresentation.amount).toFixed(2)}</span>${feesPresentation.isEstimate?'<span class="pnl-estimate-badge" aria-label="Estimated fees and charges">est.</span>':''}`
+    ? `<span class="pnl-gross-estimate"><span class="fees-charges-neutral" title="${isLiveKiteTrade(t)?'Estimated brokerage, exchange charges, taxes and duties from Kite’s virtual contract note.':feesPresentation.isEstimate?'Estimated combined charges using observed opening/closing execution commissions and swap, conversion fee and other charge assumptions.':'Exact combined commission, swap and conversion fee from cTrader close details.'}">${escapeHtml(signedMoney(feesPresentation.amount,calculatedGrossCurrencyPrefix(feesPresentation.currency),2))}</span>${feesPresentation.isEstimate?'<span class="pnl-estimate-badge" aria-label="Estimated fees and charges">est.</span>':''}</span>`
     : '<span style="color:var(--text3)" title="Combined fees and charges are unavailable for this row.">—</span>';
 
   const symCell = isOpen
@@ -8978,8 +9006,8 @@ function tradeRow(t,overlap=''){
     <td>${acctTagCell(t)}</td>
     <td>${sourceBadge(t)}${cTraderReviewBadge(t)}</td>
     <td>${(()=>{const src=getThumbSrc(t),count=Array.isArray(t.screenshots)?t.screenshots.length:0;return src?`<span class="ss-cell-thumb" onclick="openLightbox(${inlineStringArg(t.id)},0)" title="View ${count} screenshot${count>1?'s':''}"><img src="${escapeHtml(src)}" alt="chart"></span>${count>1?`<span style="font-size:10px;color:var(--text3);margin-left:4px">+${count-1}</span>`:''}`:'<span style="font-size:11px;color:var(--text3)">—</span>';})()}</td>
+    <td>${displayedGrossStr}</td>
     <td>${feesStr}</td>
-    <td>${displayedPnlStr}</td>
     <td style="white-space:nowrap">
       <button class="action-btn" onclick="openTradeModal(${inlineStringArg(t.id)})" title="Edit"><i class="fa-solid fa-pen-to-square"></i></button>
       <button class="action-btn del" onclick="deleteTrade(${inlineStringArg(t.id)})" title="Delete"><i class="fa-solid fa-trash"></i></button>
@@ -9063,7 +9091,7 @@ function renderQuickFilterPills(which, base, activeQf, outcomes){
   };
   const fn=which==='dash'?'setDashQuickFilter':'setJournalQuickFilter';
   el.innerHTML=QF_PILL_DEFS.map(p=>
-    `<button class="qf-pill${p.key===activeQf?' qf-active':''}" onclick="${fn}('${p.key}')">${p.label} <span class="qf-count">${c[p.key]??0}</span></button>`
+    `<button class="qf-pill${p.key===activeQf?' qf-active':''}"${p.key==='Winners'||p.key==='Losers'?' title="Based on net P&L"':''} onclick="${fn}('${p.key}')">${p.label} <span class="qf-count">${c[p.key]??0}</span></button>`
   ).join('');
 }
 function setDashQuickFilter(key){
@@ -9112,7 +9140,7 @@ function setJournalPage(p){
   renderFullJournal();
 }
 
-const TABLE_HEADS = '<thead><tr><th style="min-width:70px">Date</th><th>Entry time</th><th>Duration</th><th>Symbol</th><th>Class</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Size</th><th>R:R</th><th>Mood</th><th>Strategy</th><th>Account</th><th>Source</th><th>Chart</th><th>Fees &amp; charges</th><th>Net P&amp;L</th><th></th></tr></thead>';
+const TABLE_HEADS = '<thead><tr><th style="min-width:70px">Date</th><th>Entry time</th><th>Duration</th><th>Symbol</th><th>Class</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Size</th><th>R:R</th><th>Mood</th><th>Strategy</th><th>Account</th><th>Source</th><th>Chart</th><th title="Profit or loss before fees and charges">Gross P&amp;L</th><th>Fees &amp; Charges</th><th></th></tr></thead>';
 
 let _rttTimer=null;
 function renderTradeTableDebounced(){ clearTimeout(_rttTimer); _rttTimer=setTimeout(renderTradeTable,120); }
