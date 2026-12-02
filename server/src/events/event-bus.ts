@@ -16,6 +16,7 @@ export interface EventBus {
   publish(userId: string, type: string, payload: unknown): Promise<UserEvent>;
   replay(userId: string, afterId: number, limit?: number): Promise<UserEvent[]>;
   subscribe(userId: string, listener: (event: UserEvent) => void): () => void;
+  subscribeReset?(listener: () => void): () => void;
 }
 
 type EventRow = {
@@ -38,6 +39,7 @@ function mapEvent(row: EventRow): UserEvent {
 
 export class PostgresEventBus implements EventBus {
   readonly #emitter = new EventEmitter();
+  readonly #resetEvent = Symbol("listener-reset");
   #listenerClient: PoolClient | null = null;
   #stopping = false;
   #reconnectTimer: NodeJS.Timeout | null = null;
@@ -55,16 +57,23 @@ export class PostgresEventBus implements EventBus {
     if (this.#stopping || this.#listenerClient) return;
     try {
       const client = await this.database.connect();
+      if (this.#stopping) {
+        client.release();
+        return;
+      }
       this.#listenerClient = client;
       client.on("notification", (message) => {
         if (message.channel !== "edgebook_events" || !message.payload) return;
         const id = Number(message.payload);
-        if (!Number.isSafeInteger(id)) return;
-        void this.#fetchAndEmit(id);
+        if (!Number.isSafeInteger(id) || id <= 0) return;
+        void this.#fetchAndEmit(id).catch(() => this.#scheduleReconnect(client));
       });
       client.on("error", () => this.#scheduleReconnect(client));
       client.on("end", () => this.#scheduleReconnect(client));
       await client.query("LISTEN edgebook_events");
+      // Streams opened during a listener outage must also resubscribe. Their
+      // browser reconnect uses Last-Event-ID and a fresh data snapshot.
+      if (this.#listenerClient === client) this.#emitter.emit(this.#resetEvent);
     } catch {
       this.#scheduleReconnect();
     }
@@ -72,11 +81,11 @@ export class PostgresEventBus implements EventBus {
 
   #scheduleReconnect(client?: PoolClient): void {
     if (client && this.#listenerClient !== client) return;
-    if (this.#listenerClient) {
-      this.#listenerClient.release(true);
-      this.#listenerClient = null;
-    }
+    const previousClient = this.#listenerClient;
+    this.#listenerClient = null;
+    previousClient?.release(true);
     if (this.#stopping || this.#reconnectTimer) return;
+    this.#emitter.emit(this.#resetEvent);
     this.#reconnectTimer = setTimeout(() => {
       this.#reconnectTimer = null;
       void this.#connectListener();
@@ -138,5 +147,10 @@ export class PostgresEventBus implements EventBus {
   public subscribe(userId: string, listener: (event: UserEvent) => void): () => void {
     this.#emitter.on(userId, listener);
     return () => this.#emitter.off(userId, listener);
+  }
+
+  public subscribeReset(listener: () => void): () => void {
+    this.#emitter.on(this.#resetEvent, listener);
+    return () => this.#emitter.off(this.#resetEvent, listener);
   }
 }

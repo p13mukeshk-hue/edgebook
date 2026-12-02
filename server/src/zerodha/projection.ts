@@ -41,6 +41,7 @@ export type KiteProjectedTrade = {
     providerTradeDateTimeZone: "Asia/Kolkata";
     positionKey: string;
     remainingQuantity: number;
+    openExposure?: { version: 1; remainingUnits: number; entryPrice: number; multiplier: number };
     closedQuantity: number;
     basisIncomplete: boolean;
     positionStatus: "open" | "closed" | "unknown";
@@ -132,10 +133,14 @@ function allocateCharges(quote: KiteChargeQuote | undefined, offset: number, qua
   return amount;
 }
 
-function renderTrade(group: Position, positionStatus: KiteProjectedTrade["brokerData"]["positionStatus"], remaining: number): KiteProjectedTrade {
+function renderTrade(group: Position, positionStatus: KiteProjectedTrade["brokerData"]["positionStatus"], remaining: number, multiplier?: number): KiteProjectedTrade {
   const { first, closedQuantity, basisIncomplete } = group;
   const amountAvailable = !basisIncomplete && closedQuantity > 0;
   const feesAvailable = amountAvailable && group.chargesComplete;
+  const openExposure = positionStatus === "open" && !basisIncomplete && remaining > 0 && multiplier && Number.isFinite(multiplier) && multiplier > 0
+    && group.lots.reduce((units, lot) => units + lot.remaining, 0) === remaining
+    ? { version: 1 as const, remainingUnits: remaining, entryPrice: group.lots.reduce((sum, lot) => sum + lot.price * lot.remaining, 0) / remaining, multiplier }
+    : undefined;
   return {
     externalKey: `zerodha:v1:${kiteExecutionKey(first)}`,
     symbol: first.symbol,
@@ -155,6 +160,7 @@ function renderTrade(group: Position, positionStatus: KiteProjectedTrade["broker
       providerTradeDateTimeZone: "Asia/Kolkata",
       positionKey: kitePositionKey(first),
       remainingQuantity: remaining,
+      ...(openExposure ? { openExposure } : {}),
       closedQuantity,
       basisIncomplete,
       positionStatus,
@@ -291,6 +297,6 @@ export function projectZerodhaPosition(
     }
   }
 
-  if (group) trades.push(renderTrade(group, "open", Math.abs(quantity)));
+  if (group) trades.push(renderTrade(group, "open", Math.abs(quantity), lastSeed?.multiplier));
   return { trades, needsReview: needsReview || [...byDay.keys()].some(date => !seededDates.has(date)) };
 }

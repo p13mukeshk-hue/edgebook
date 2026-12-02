@@ -295,6 +295,17 @@ requireMatch(dataStoreSource, /saveTrades\(t\)\{[\s\S]*?window\._dataMode===['"]
 requireMatch(dataStoreSource, /async _syncVpsTrades\(items\)[\s\S]*?const results=await Promise\.allSettled\(pending\);[\s\S]*?return failed\.length===0;/, 'trade save awaits every VPS mutation');
 requireMatch(dataStoreSource, /saveTrade\(trade\)\{[\s\S]{0,700}?_syncVpsTrades\(\[trade\]\)/, 'trade modal persists only its owned mutation');
 requireMatch(dataStoreSource, /exists&&isBrokerOwnedTrade\(trade\)[\s\S]{0,120}?cTraderJournalPatch\(trade\)/, 'existing broker edits send a journal-owned PATCH');
+{
+  const { exports: saveErrors } = evaluateSecurityFixture(
+    sourceBetween('function tradeSaveFailureMessage', 'async function saveTrade'),
+    { navigator: { onLine: true } },
+    '{tradeSaveFailureMessage}',
+  );
+  if (!/VPS storage limit/i.test(saveErrors.tradeSaveFailureMessage({ status: 507, code: 'VPS_STORAGE_LIMIT' }))
+    || !/changed in another tab/i.test(saveErrors.tradeSaveFailureMessage({ status: 409 }))) {
+    failures.push('Trade save errors did not distinguish VPS storage from a stale edit');
+  }
+}
 try {
   const { exports: journalPatch } = evaluateSecurityFixture(
     quantityProjectionSource,
@@ -1732,8 +1743,8 @@ try {
   if (review.calculatedGrossText(review.cTraderCalculatedGross(calculated)) !== '+$20.66') failures.push('Safe cTrader calculated-gross estimate was not exposed separately');
   const financialPresentation=review.tradeFinancialPresentation(calculated);
   if (financialPresentation?.kind !== 'estimated_gross' || financialPresentation.amount !== 20.66 || !financialPresentation.isEstimate) failures.push('Shared financial presentation rejected a valid calculated-gross estimate');
-  const calculatedLedger=review.financialPresentationLedgerForTrades([calculated]);
-  if (calculatedLedger.length !== 1 || calculatedLedger[0].ledgerDate !== '2026-08-13' || calculatedLedger[0].ledgerPnl !== 20.66 || !calculatedLedger[0].financialIsEstimate) failures.push('Calculated-gross close event was not assigned to the provider-local calendar day');
+  const calculatedLedger=review.calculatedGrossLedgerEvents(calculated);
+  if (calculatedLedger.length !== 1 || calculatedLedger[0].date !== '2026-08-13' || calculatedLedger[0].pnl !== 20.66 || review.financialPresentationLedgerForTrades([calculated]).length) failures.push('Calculated gross lost its provider-local close date or entered the net ledger');
   const malformedLedger=review.calculatedGrossLedgerEvents({ ...calculated, brokerData: { ...calculated.brokerData, calculatedGrossEvents: [{ executionId: 'close-1', executedAt: calculated.exitAt, grossPnl: '99.99' }] } });
   if (malformedLedger.length) failures.push('Calculated-gross event ledger accepted a total that disagrees with provenance');
   const calculatedAtDigits = (calculatedGrossPnl, accountMoneyDigits) => ({
@@ -2011,6 +2022,7 @@ try {
       acctCur: () => '$',
       normalizeFxCurrency: value => value === '$' ? 'USD' : /^[A-Z]{3}$/.test(String(value)) ? String(value) : null,
       cTraderCalculatedGross: trade => trade?.brokerData?.calculatedGrossPnl ? { valueText: String(trade.brokerData.calculatedGrossPnl), currency: 'USD' } : null,
+      isKiteCsvTrade: () => false,
       tradeFinancialPresentation: trade => {
         const hasPnl = trade?.pnl !== null && trade?.pnl !== undefined && trade?.pnl !== '';
         const amount = Number(trade?.pnl);
@@ -2019,7 +2031,7 @@ try {
             ['provider_close_detail_money_digits', 'provider_explicit_net_cents', 'provider_mixed_exact_money'].includes(String(trade?.brokerData?.pnlMethod || ''));
           return { kind: exact ? 'broker_exact_net' : 'manual_reported', amount, isEstimate: false, isBrokerNet: exact, breakdown: null };
         }
-        return trade?.brokerData?.calculatedGrossPnl ? { kind: 'estimated_gross', isEstimate: true, isBrokerNet: false } : null;
+        return trade?.brokerData?.calculatedGrossPnl ? { kind: 'estimated_gross', amount: Number(trade.brokerData.calculatedGrossPnl), isEstimate: true, isBrokerNet: false } : null;
       },
       tradeFeesAndChargesPresentation: () => null,
       tradeJournalDate: trade => String(trade?.date||'').slice(0,10),
@@ -2492,27 +2504,81 @@ try {
 try {
   const document = makeFakeDocument();
   const exposureSource = sourceBetween('function renderExposure', 'function calcPos');
+  document.getElementById('r-acc').value = '1000';
+  const kite = { source: 'zerodha', ingestionMethod: 'api', brokerConnectionId: 'kite', asset: 'fo', entry: 300, size: 20, isOpen: true };
   const { exports: exposure } = evaluateSecurityFixture(
     `${quantityProjectionSource}\n${exposureSource}`,
     {
       document,
       trades: [
-        { source: 'manual', asset: 'eq', entry: 100, size: 2, isOpen: true },
-        { source: 'ctrader', asset: 'cm', entry: 2000, size: 0.02, isOpen: true, brokerData: { quantityProjection: { version: 1, value: '2', unit: 'base_units', volumeScale: 'unit_cents', source: 'provider_filled_volume', baseAssetName: 'XAU' } } },
+        { source: 'manual', accountId: 'usd', asset: 'eq', entry: 100, size: 2, isOpen: true },
+        { source: 'ctrader', asset: 'cm', symbol: 'XAUUSD', entry: 2000, size: 0.02, isOpen: true, brokerData: { quantityProjection: { version: 1, value: '2', unit: 'base_units', volumeScale: 'unit_cents', source: 'provider_filled_volume', baseAssetName: 'XAU' } } },
+        { source: 'ctrader', asset: 'fx', symbol: 'EURUSD', entry: 1.2, size: 1, isOpen: true, brokerData: { openVolumeCents: '25000', quantityProjection: { version: 1, value: '1', unit: 'lots', volumeScale: 'unit_cents', source: 'provider_filled_volume' } } },
+        { ...kite, brokerData: { provider: 'zerodha', remainingQuantity: 10, positionStatus: 'open', basisIncomplete: false, openExposure: { version: 1, remainingUnits: 10, entryPrice: 100, multiplier: 2 } } },
+        { ...kite, brokerData: { provider: 'zerodha', remainingQuantity: 10, positionStatus: 'open', basisIncomplete: true } },
       ],
       tradeIsOpen: trade => trade?.isOpen === true,
-      ASSET_LABELS: { eq: 'Equities', cx: 'Crypto', fx: 'Forex', cm: 'Commodity' },
+      ASSET_LABELS: { eq: 'Equities', cx: 'Crypto', fx: 'Forex', cm: 'Commodities', fo: 'F&O' },
       cur: () => '$',
+      getAccount: id => id === 'usd' ? { currency: '$' } : undefined,
+      normalizeFxCurrency: value => value === '$' || value === 'USD' ? 'USD' : null,
+      fxPairCurrencies: symbol => symbol.length === 6 ? { quote: symbol.slice(3) } : null,
+      calculatedGrossCurrencyPrefix: currency => currency === 'INR' ? '₹' : '$',
+      escapeHtml: value => String(value).replaceAll('&', '&amp;'),
     },
     '{renderExposure}',
   );
   exposure.renderExposure();
   const html = document.getElementById('exposure-wrap').innerHTML;
-  if (!html.includes('Equities (1)') || !html.includes('1 cTrader position is excluded') || html.includes('Commodity (1)')) {
-    failures.push('Exposure analytics treated a cTrader base-unit quantity as a broker lot quantity');
+  const meters=html.split('<div class="risk-meter">').slice(1);
+  if (!meters.some(row => row.includes('Equities (1) · USD') && row.includes('$200.00 · 20.0%')) || !html.includes('1 cTrader position is excluded') || html.includes('Commodities (1)')
+    || !meters.some(row => row.includes('Forex (1) · USD') && row.includes('$300.00 · 30.0%'))
+    || !meters.some(row => row.includes('F&amp;O (1) · INR') && row.includes('₹2,000.00</span>')) || !html.includes('1 open position is excluded')) {
+    failures.push('Open exposure did not separate currency, verified remaining quantities, or omitted positions');
   }
 } catch (error) {
-  failures.push(`cTrader base-unit exposure fixture failed: ${error.message}`);
+  failures.push(`Currency-safe open exposure fixture failed: ${error.message}`);
+}
+
+try {
+  const document=makeFakeDocument(), acctSelect=document.getElementById('dd-acct');
+  const drawdownSource=sourceBetween('let ddRange', 'function ddSelectEvent');
+  const acct={id:'risk',name:'Risk account',size:10000,dailyDDLimit:5,maxDDLimit:12};
+  const now=new Date(2026,11,2),events=[
+    {ledgerDate:'2026-11-30',displayPnl:1000},
+    {ledgerDate:'2026-12-01',displayPnl:-400},
+    {ledgerDate:'2026-12-02',displayPnl:-400},
+  ];
+  let chartConfig;
+  acctSelect.value='risk';
+  const {exports:dd}=evaluateSecurityFixture(drawdownSource,{
+    document,trades:[],S:{accounts:[acct]},getAccount:()=>acct,acctCur:()=>'$' ,formatDate:value=>value,escapeHtml:String,
+    calendarIsoDate:date=>[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-'),
+    Date:class extends Date{constructor(...args){super(...(args.length?args:[now]));}},
+    Chart:class {constructor(element,config){chartConfig=config;}destroy(){}},
+    financialDisplayViewForTrades:()=>({analysisLedger:events,coverage:{},degraded:false,undatedCount:0}),
+  },'{renderDrawdown,buildDdSeries,buildDdEvents,ddLedgerEvents,ddRangeStart,setRange:range=>ddRange=range}');
+  dd.setRange('month');
+  dd.renderDrawdown();
+  const metrics=()=>document.getElementById('dd-metrics').innerHTML;
+  const chart=()=>chartConfig.data.datasets[0].data;
+  if(chart().length!==2||Math.abs(chart()[1]-(-800/11000*100))>1e-9||!metrics().includes('Within limit')||metrics().includes('Breached')){
+    failures.push('Drawdown range reset the pre-range peak or treated a multi-day loss as a daily breach');
+  }
+  events.push({ledgerDate:'2026-12-02',displayPnl:-300});
+  dd.renderDrawdown();
+  if(!metrics().includes('Breached'))failures.push('Drawdown missed a true same-day cumulative loss breach');
+  acct.size=0;
+  dd.renderDrawdown();
+  if(!document.getElementById('dd-pct-btn').disabled||chart()[2]!==-1100||!metrics().includes('Unavailable')||metrics().includes('at peak')){
+    failures.push('Drawdown without configured starting capital reported misleading percentage or peak');
+  }
+  const lossOnly=dd.ddLedgerEvents({analysisLedger:[{ledgerDate:'2026-12-01',displayPnl:-250}]});
+  const {ddPct,ddAbs,equityCurve}=dd.buildDdSeries(lossOnly,null);
+  const [event]=dd.buildDdEvents(ddPct,ddAbs,equityCurve,lossOnly,'abs');
+  if(ddPct[0]!==null||event?.depthAbs!==-250||event?.peakEq!==0||event?.troughEq!==-250){failures.push('Absolute drawdown omitted a first loss without a percentage baseline');}
+} catch(error){
+  failures.push(`Realised drawdown and daily limit fixture failed: ${error.message}`);
 }
 
 try {
@@ -2729,8 +2795,7 @@ try {
       hmSelected: null,
       acctCur: () => '$',
       tradeMoneyPrefix: () => '$',
-      tradeFinancialPresentation: trade => trade?.estimated ? { amount: -4, isEstimate: true, gross: { valueText: '-4.00', currency: 'USD' } } : Number.isFinite(Number(trade?.pnl)) ? { amount: Number(trade.pnl), isEstimate: false } : null,
-      calculatedGrossText: () => '−$4.00',
+      tradeFinancialPresentation: trade => trade?.estimated ? { kind: trade.estimated, amount: -4, isEstimate: true } : Number.isFinite(Number(trade?.pnl)) ? { amount: Number(trade.pnl), isEstimate: false } : null,
       formatDate: value => value,
       hmSelectTrade() {},
     },
@@ -2747,8 +2812,10 @@ try {
   }, 10);
   assertNoExecutablePayload(cell.innerHTML, 'Heatmap-cell renderer');
   assertInlineArgument(cell.innerHTML, 'openLightbox', maliciousIdentifier, 'Heatmap screenshot action');
-  const estimatedCell = heatmapCell.makeHmCell({ id: 'est-1', symbol: 'XAUUSD', direction: 'Short', date: '2026-08-13', pnl: null, isOpen: false, estimated: true, screenshots: [] }, 10, -4);
-  if (!/−\$4\.00[\s\S]*pnl-estimate-badge[\s\S]*est\./.test(estimatedCell.innerHTML) || !/fees and swap are excluded/.test(estimatedCell.innerHTML)) failures.push('Heatmap did not render the shared signed estimated-gross presentation');
+  const estimatedTrade = { id: 'est-1', symbol: 'XAUUSD', direction: 'Short', date: '2026-08-13', pnl: null, isOpen: false, screenshots: [] };
+  const estimatedCell = heatmapCell.makeHmCell({ ...estimatedTrade, estimated: 'estimated_net' }, 10, -4);
+  const grossCell = heatmapCell.makeHmCell({ ...estimatedTrade, estimated: 'estimated_gross' }, 10, -4);
+  if (!/-\$4\.00[\s\S]*pnl-estimate-badge[\s\S]*est\./.test(estimatedCell.innerHTML) || !/includes available broker charge estimates/.test(estimatedCell.innerHTML) || !/Net pending/.test(grossCell.innerHTML) || !/hc-0/.test(grossCell.className)) failures.push('Heatmap did not render the signed estimated net or exclude gross-only from net heat colors');
 
   const filterDocument = makeFakeDocument();
   const heatmapFilterSource = sourceBetween('function buildHmAcctFilter', 'function setHmRange');
@@ -3176,6 +3243,50 @@ requireMatch(app, /id="zerodha-vps-section"[\s\S]*?id="zerodha-vps-panel"/, 'Zer
 requireMatch(app, /badge-src-zerodha/, 'historical Zerodha source badge');
 requireMatch(app, /BROKER_PROFILES\s*=\s*\{[\s\S]*?zerodha\s*:/, 'Zerodha CSV profile');
 requireMatch(app, /const source\s*=\s*csvState\.selectedBroker\s*===\s*['"]zerodha['"]\s*\?\s*['"]zerodha['"]\s*:\s*['"]csv['"]/, 'historical Zerodha import provenance');
+
+// A healthy worker can advance its timestamp without emitting a status event.
+// Refresh the visible panel without replacing an in-progress credential form.
+try {
+  let active = true, loads = 0, nextTimer = 0;
+  const nodes = new Map([
+    ['page-settings', { classList: { contains: () => active } }],
+    ['sp-data', { classList: { contains: () => true } }],
+    ['zerodha-vps-section', makeFakeElement('section')],
+    ['zerodha-vps-panel', makeFakeElement('div')],
+  ]);
+  const timers = new Map();
+  const kiteContext = vm.createContext({
+    document: { visibilityState: 'visible', getElementById: id => nodes.get(id), addEventListener() {} },
+    DataStore: { _uid: 'fixture-user' },
+    S: { accounts: [] },
+    window: { _vpsData: { zerodha: { async list() {
+      loads++;
+      return { enabled: true, connections: [{ id: 'kite-connection', configured: true, connected: true, lastSyncAt: `sync-${loads}` }] };
+    } } } },
+    escapeHtml: String, inlineStringArg: JSON.stringify, formatCtraderWhen: String,
+    setTimeout(callback, ms) { timers.set(++nextTimer, { callback, ms }); return nextTimer; },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  vm.runInContext(sourceBetween('const kitePanelState=', 'function orderedPlaybookFields('), kiteContext);
+  await vm.runInContext('loadKiteConnections()', kiteContext);
+  const status = makeFakeElement('div');
+  const panel = nodes.get('zerodha-vps-panel');
+  const originalPanelWrites = panel._innerHtmlWrites;
+  nodes.set('kite-connection-status', status);
+  nodes.set('kite-connect-form', makeFakeElement('form'));
+  const refresh = timers.values().next().value;
+  if (refresh?.ms !== 15_000) failures.push('Visible Kite status refresh is not scheduled');
+  refresh?.callback();
+  await new Promise(resolve => setImmediate(resolve));
+  if (!status.innerHTML.includes('Last successful sync sync-2') || panel._innerHtmlWrites !== originalPanelWrites) {
+    failures.push('Kite status refresh did not advance its timestamp while preserving the credential form');
+  }
+  active = false;
+  vm.runInContext('scheduleKiteStatusRefresh()', kiteContext);
+  if (timers.size || loads !== 2) failures.push('Kite panel keeps requesting status after leaving Settings');
+} catch (error) {
+  failures.push(`Kite connection status refresh fixture failed: ${error.message}`);
+}
 
 rejectMatch(marketing, /Works with Zerodha/i, 'live Zerodha compatibility claim');
 rejectMatch(marketing, /Import directly from Zerodha/i, 'direct Zerodha import claim');
@@ -3778,11 +3889,16 @@ if (recoveredJournal?.notes !== 'committed despite lost response' || laterJourna
 
 try {
   const exactBreakdownSource = sourceBetween('function cTraderExactPnlBreakdown', 'function cTraderProviderMoney');
+  const outcomeFilterSource = sourceBetween('function closedTradeNetOutcomes', 'function setDashQuickFilter');
   const vpsState = { connections: [], statuses: new Map(), live: { reviews: new Map(), errors: new Map(), loading: new Set() } };
+  const loadedTrades = [],filterFields = { 'j-result': { value:'' }, 'dash-qf-pills':{}, 'journal-qf-pills':{} };
   const { exports: financial } = evaluateSecurityFixture(
-    `${positionSemanticsSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${exactBreakdownSource}`,
+    `${positionSemanticsSource}\n${quantityProjectionSource}\n${calculatedGrossPresentationSource}\n${exactBreakdownSource}\n${outcomeFilterSource}`,
     {
       vpsCtraderState: vpsState,
+      trades: loadedTrades, tradesForContext: () => loadedTrades,
+      activePageAcct: { dashboard:'kite-inr', journal:'kite-inr' },
+      document: { getElementById: id => filterFields[id] },
       S: { brokerAccountMap: {} },
       mappedAccountForCTraderConnection: connection => String(connection?.mappedAccountId || ''),
       acctCur: id => id === 'kite-inr' ? '₹' : '$',
@@ -3791,7 +3907,7 @@ try {
       isRealIsoDate: value => /^\d{4}-\d{2}-\d{2}$/.test(String(value)),
       tradeJournalDate: trade => String(trade?.date || '').slice(0, 10),
     },
-    '{tradeFinancialPresentation,financialScopeForTrades,financialPresentationLedgerForTrades,financialCoverageForTrades,financialCoverageIssueText,financialDisplayViewForTrades,financialDisplayViewNotice,cTraderExactPnlBreakdown}',
+    '{tradeFinancialPresentation,financialScopeForTrades,financialPresentationLedgerForTrades,financialCoverageForTrades,financialCoverageIssueText,financialDisplayViewForTrades,financialDisplayViewNotice,cTraderExactPnlBreakdown,closedTradeNetOutcomes,applyQuickFilter,getBaseFilteredTrades,renderQuickFilterPills}',
   );
   const baseExact = {
     id: 'provider-exact', accountId: 'broker-account', source: 'ctrader', symbol: 'XAUUSD', pnl: 12.5, isOpen: false,
@@ -3801,10 +3917,11 @@ try {
   const exactPresentation = financial.tradeFinancialPresentation(baseExact);
   const kiteTrade = {
     id: 'kite-round-trip', accountId: 'kite-inr', sourceSystem: 'zerodha', ingestionMethod: 'api', brokerConnectionId: 'kite-connection',
-    symbol: 'RELIANCE', date: '2026-12-01', pnl: null, isOpen: false,
+    symbol: 'RELIANCE', exchange:'NSE', date: '2026-12-01', pnl: null, isOpen: false,
     brokerData: {
       provider: 'zerodha', accountCurrency: 'INR', pnlAuthority: 'estimated', pnlMethod: 'zerodha_fills_estimated_net_v1',
       grossProfit: '550.00', feesAndCharges: '-60.00', estimatedNetPnl: '490.00',
+      executionIds: [JSON.stringify(['2026-12-01','NSE','123','456']),JSON.stringify(['2026-12-02','NSE','789','654'])],
       realizedEvents: [
         { executionId: 'close-kite-1', executedAt: '2026-12-01T09:00:00Z', grossPnl: '150.00', feesAndCharges: '-20.00', estimatedNetPnl: '130.00' },
         { executionId: 'close-kite-2', executedAt: '2026-12-02T04:15:00Z', grossPnl: '400.00', feesAndCharges: '-40.00', estimatedNetPnl: '360.00' },
@@ -3817,6 +3934,26 @@ try {
       || JSON.stringify(kiteView.analysisLedger.map(event => [event.ledgerDate, event.displayPnl])) !== JSON.stringify([['2026-12-01', 130], ['2026-12-02', 360]])) {
     failures.push('Zerodha analytics did not preserve one closed outcome, separate INR closing events, and gross-only exclusion');
   }
+  if (!/Zerodha estimated net value using Kite virtual contract note charges/.test(financial.financialDisplayViewNotice(kiteView)) || !/excluded from net P&L because fees are unavailable/.test(financial.financialCoverageIssueText(kiteView.coverage))) failures.push('Zerodha net/gross financial disclosures reported the wrong authority');
+  const kiteCsv = { id:'kite-csv', sourceSystem:'zerodha', ingestionMethod:'csv', accountId:'kite-inr', date:'2026-11-30', symbol:'TCS', exchange:'NSE', pnl:50, isOpen:false, brokerData:{csvExitDate:'2026-12-01',realizedEvents:[{executionId:'csv-close',date:'2026-12-01',pnl:50}]} };
+  const legacyCsv = { ...kiteCsv, id:'kite-csv-legacy', symbol:'RELIANCE', date:'2026-12-02', pnl:100, brokerData:{csvExitDate:'2026-12-03'} };
+  const matchedCsv = { ...kiteCsv, id:'kite-csv-matched', symbol:'RELIANCE', brokerData:{...kiteCsv.brokerData,csvKiteExecutionIds:[kiteTrade.brokerData.executionIds[0]]} };
+  const distinctCsv = { ...legacyCsv, id:'kite-csv-distinct', pnl:-60, brokerData:{...legacyCsv.brokerData,csvKiteExecutionIds:[JSON.stringify(['2026-12-02','NSE','123','111']),JSON.stringify(['2026-12-03','NSE','123','222'])]} };
+  const kiteOpen = { ...kiteTrade, id:'kite-open', isOpen:true };
+  const csvLedger = financial.financialPresentationLedgerForTrades([kiteCsv,distinctCsv]);
+  if (JSON.stringify(csvLedger.map(row=>[row.ledgerDate,row.ledgerPnl])) !== JSON.stringify([['2026-12-01',50],['2026-12-03',-60]])) failures.push('Overnight Zerodha CSV P&L was not realized on its close date');
+  loadedTrades.push(kiteTrade,kiteGross,kiteOpen,kiteCsv,legacyCsv,matchedCsv,distinctCsv);
+  const overlapScope=financial.financialScopeForTrades([legacyCsv,matchedCsv,distinctCsv,{...matchedCsv,accountId:'other'}]);
+  if (overlapScope.overlapExcluded.map(row=>row.overlap).join(',') !== 'possible,matched' || overlapScope.included.length!==2) failures.push('Zerodha CSV overlap failed to protect filtered totals or isolated accounts/distinct fills');
+  const kiteOutcomes=financial.closedTradeNetOutcomes('dashboard');
+  if (financial.applyQuickFilter(loadedTrades,'Winners','dashboard',kiteOutcomes).map(row=>row.id).join(',') !== 'kite-round-trip,kite-csv' || financial.applyQuickFilter(loadedTrades,'Losers','dashboard',kiteOutcomes)[0]?.id !== distinctCsv.id || financial.applyQuickFilter(loadedTrades,'Closed').length !== 6) failures.push('Dashboard result filters omitted valid estimated net or counted gross/open/overlapping rows as outcomes');
+  filterFields['j-result'].value='win';
+  if (financial.getBaseFilteredTrades('journal','','','','j-result').map(row=>row.id).join(',') !== 'kite-round-trip,kite-csv') failures.push('Journal result dropdown disagreed with Dashboard winners');
+  filterFields['j-result'].value='loss';
+  if (financial.getBaseFilteredTrades('journal','','','','j-result')[0]?.id!==distinctCsv.id) failures.push('Journal result dropdown disagreed with Dashboard losers');
+  for (const page of ['dash','journal']) financial.renderQuickFilterPills(page,loadedTrades,'',kiteOutcomes);
+  if (!/Closed <span class="qf-count">6/.test(filterFields['dash-qf-pills'].innerHTML) || !/Winners <span class="qf-count">2/.test(filterFields['journal-qf-pills'].innerHTML)) failures.push('Result pill counts disagreed with actual result filters');
+  loadedTrades.length=0;
   if (exactPresentation?.kind !== 'broker_exact_net' || !exactPresentation?.breakdown || exactPresentation.breakdown.net !== '12.50') failures.push('Complete provider close-detail net/breakdown was not accepted canonically');
   for (const method of ['provider_explicit_net_cents', 'provider_mixed_exact_money']) {
     const trade = { ...baseExact, id: method, brokerData: { ...baseExact.brokerData, pnlMethod: method, pnlComponentsCoverage: {}, grossProfit: null, commission: null, swap: null, pnlConversionFee: null } };
@@ -3902,12 +4039,13 @@ try {
 
   const estimateOnly = { ...baseExact, id: 'estimate-only', pnl: null, exact: { ...baseExact.exact, pnl: null }, brokerData: { ...baseExact.brokerData, pnlAuthority: 'provider_unavailable', calculatedGrossPnl: '3.00', calculatedGrossCurrency: 'USD', calculatedGrossMethod: 'fill_price_base_units_identity_conversion_v1', calculatedGrossProvenance: { version: 1, accountMoneyDigits: 2, feesIncluded: false, quoteCurrency: 'USD', accountCurrency: 'USD', conversionRate: '1' }, calculatedGrossEvents: [{ executionId: 'estimate-close', executedAt: '2026-08-17T05:00:00.000Z', grossPnl: '3.00' }] } };
   coverage = financial.financialCoverageForTrades([baseExact, estimateOnly], { allAccounts: true, accountId: 'all' });
-  if (coverage.overallComplete || coverage.estimatedCount !== 1) failures.push('Mixed exact and estimate-only broker rows presented Overall P&L as complete');
+  if (coverage.overallComplete || coverage.grossOnlyCount !== 1 || coverage.estimatedCount !== 0) failures.push('Mixed exact and gross-only broker rows presented Overall P&L as complete');
   coverage = financial.financialCoverageForTrades([estimateOnly], { allAccounts: true, accountId: 'all' });
-  if (coverage.overallComplete || coverage.overallNet !== null || coverage.estimatedCount !== 1) failures.push('All-estimate broker rows masqueraded as zero Overall P&L');
+  const grossOnlyView = financial.financialDisplayViewForTrades([estimateOnly], { allAccounts: true, accountId: 'all' });
+  if (coverage.overallComplete || coverage.overallNet !== null || coverage.grossOnlyCount !== 1 || grossOnlyView.analysisNet !== null || grossOnlyView.analysisLedger.length) failures.push('Gross-only broker rows entered the net P&L KPI or ledger');
 
   // Production-incident regression: the 25K account has five journal values
-  // and eight calculated-gross values while exact provider net is unavailable.
+  // and eight estimated-net values while exact provider net is unavailable.
   // Every visible trade must contribute one best-available value to labelled
   // provisional views, without relaxing the exact Overall P&L gate.
   setHealthyConnection();

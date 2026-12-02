@@ -52,6 +52,15 @@ describe("Zerodha fill projection", () => {
     expect(projectZerodhaPosition(fills, [], new Map())).toEqual({ trades: [], needsReview: true });
   });
 
+  it("projects entry-price exposure from only the remaining lots and the verified multiplier", () => {
+    const fills = [fill("01", "first", "BUY", 100, 5), fill("02", "second", "BUY", 120, 5), fill("03", "exit", "SELL", 130, 6)];
+    const result = projectZerodhaPosition(fills, [seed(monday, 0, 2)], new Map());
+    expect(result.trades[0]?.entryPrice).toBe(110);
+    expect(result.trades[0]?.brokerData.openExposure).toEqual({ version: 1, remainingUnits: 4, entryPrice: 120, multiplier: 2 });
+    const uncertain = projectZerodhaPosition([fills[0]!, fill("01", "later", "SELL", 130, 5, thursday)], [seed(monday, 0, 2), seed(thursday, 5, 2)], new Map());
+    expect(uncertain.trades[0]?.brokerData.openExposure).toBeUndefined();
+  });
+
   it("withdraws uncertain carryover P&L after an incomplete session or a date gap, then resumes after flat", () => {
     const opening = fill("01", "open", "BUY", 300, 75);
     for (const [closeDate, verifiedTime] of [[tuesday, "12:00"], [thursday, "19:00"]] as const) {

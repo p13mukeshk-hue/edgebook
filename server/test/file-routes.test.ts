@@ -1,5 +1,6 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import { hashToken } from "../src/auth/tokens.js";
@@ -61,6 +62,32 @@ function events() {
     subscribe: vi.fn(() => () => undefined),
   } as unknown as EventBus;
 }
+
+it("serves private screenshots with safe UTF-8 filenames", async () => {
+  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const database = {
+    query: vi.fn(async (sql: string) => {
+      if (sql.includes("FROM sessions s")) return { rows: [sessionRow()], rowCount: 1 };
+      return { rows: [{ id: fileId, trade_id: tradeId, storage_key: "fixture.png", original_name: "चार्ट 📈'\r\n.png",
+        content_type: "image/png", byte_size: String(image.length), width: 1, height: 1, created_at: new Date() }], rowCount: 1 };
+    }),
+    end: vi.fn(async () => undefined),
+  } as unknown as Database;
+  const screenshotStorage = { ensureRoot: vi.fn(async () => undefined), open: vi.fn(() => Readable.from([image])) } as unknown as ScreenshotStorage;
+  const app = await buildApp(config(), { database, events: events(), screenshotStorage, ctraderService: null });
+  try {
+    const reply = await app.inject({ method: "GET", url: `/api/files/${fileId}`, headers: { cookie: "edgebook_session=session-token" } });
+    expect(reply.statusCode).toBe(200);
+    expect(reply.rawPayload).toEqual(image);
+    const disposition = String(reply.headers["content-disposition"]);
+    expect(disposition).toMatch(/^inline; filename="[\x20-\x7e]+"; filename\*=UTF-8''/);
+    expect(disposition).not.toMatch(/[\r\n]/);
+    expect(disposition).toContain("%27");
+    expect(decodeURIComponent(disposition.split("UTF-8''")[1]!)).toBe("चार्ट 📈'__.png");
+  } finally {
+    await app.close();
+  }
+});
 
 describe("screenshot upload durability", () => {
   it("reconciles a lost COMMIT acknowledgement and keeps the committed file", async () => {

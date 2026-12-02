@@ -37,8 +37,15 @@ function mapFile(row: FileRow): Record<string, unknown> {
   };
 }
 
-function safeDownloadName(value: string): string {
-  return value.replace(/[\r\n"\\]/g, "_").slice(0, 255) || "screenshot";
+function screenshotDisposition(value: string): string {
+  const sanitized = Array.from(value.replace(/[\x00-\x1f\x7f"/\\]/g, "_")).slice(0, 255).join("") || "screenshot";
+  // The ordinary header parameter is ASCII. filename* carries the UTF-8
+  // name for browsers that support it. Buffer also replaces lone surrogates
+  // in older names before encoding them.
+  const ascii = sanitized.replace(/[^\x20-\x7e]/gu, "_");
+  const encoded = encodeURIComponent(Buffer.from(sanitized, "utf8").toString("utf8"))
+    .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
 function parseScreenshotIdempotencyKey(value: string | string[] | undefined): string {
@@ -255,7 +262,7 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
     if (!row) throw notFound("Screenshot");
     reply.header("Content-Type", row.content_type);
     reply.header("Content-Length", row.byte_size);
-    reply.header("Content-Disposition", `inline; filename="${safeDownloadName(row.original_name)}"`);
+    reply.header("Content-Disposition", screenshotDisposition(row.original_name));
     reply.header("Cache-Control", "private, no-store");
     reply.header("X-Content-Type-Options", "nosniff");
     return reply.send(app.screenshotStorage.open(row.storage_key));

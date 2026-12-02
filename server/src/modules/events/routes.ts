@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import type { UserEvent } from "../../events/event-bus.js";
 
-export function eventFrame(event: UserEvent): string {
+export function eventFrame(event: UserEvent, cursor = event.id): string {
   // The browser adapter consumes EventSource.onmessage. Keep every business
   // event on the default message channel and carry its type in the JSON body.
-  return `id: ${event.id}\ndata: ${JSON.stringify(event)}\n\n`;
+  return `id: ${cursor}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
 type SessionHeartbeatOptions = {
@@ -59,47 +59,91 @@ export async function registerEventRoutes(app: FastifyInstance): Promise<void> {
     const auth = request.auth!;
     const rawLastId = request.headers["last-event-id"];
     const lastIdValue = Array.isArray(rawLastId) ? rawLastId[0] : rawLastId;
-    const lastId = lastIdValue && /^\d+$/.test(lastIdValue) ? Number(lastIdValue) : 0;
+    const parsedCursor = lastIdValue && /^\d+$/.test(lastIdValue) ? Number(lastIdValue) : 0;
+    const lastId = Number.isSafeInteger(parsedCursor) ? parsedCursor : 0;
 
     reply.hijack();
     reply.raw.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
-    reply.raw.write(`event: ready\ndata: ${JSON.stringify({ connected: true })}\n\n`);
-
-    if (lastId > 0) {
-      const missed = await app.events.replay(auth.user.id, lastId);
-      for (const event of missed) reply.raw.write(eventFrame(event));
-    }
-
-    const unsubscribe = app.events.subscribe(auth.user.id, (event) => {
-      if (!reply.raw.destroyed) reply.raw.write(eventFrame(event));
-    });
     let cleaned = false;
     let heartbeat: ReturnType<typeof createSessionHeartbeat> | null = null;
+    let unsubscribe = () => {};
+    let unsubscribeReset: (() => void) | undefined;
     const cleanup = (): void => {
       if (cleaned) return;
       cleaned = true;
       heartbeat?.stop();
       unsubscribe();
+      unsubscribeReset?.();
     };
+    const isOpen = (): boolean => !cleaned && !reply.raw.destroyed && !reply.raw.writableEnded;
+    const close = (): void => {
+      const open = isOpen();
+      cleanup();
+      if (open) reply.raw.end();
+    };
+    reply.raw.once("close", cleanup);
+    reply.raw.once("error", cleanup);
+
+    const replayPageSize = 500;
+    let replaying = lastId > 0;
+    let cursor = lastId;
+    const buffered = new Map<number, UserEvent>();
+    const sent = new Set<number>();
+    const send = (event: UserEvent): void => {
+      if (!isOpen() || sent.has(event.id)) return;
+      sent.add(event.id);
+      if (sent.size > replayPageSize * 2) {
+        const oldest = sent.values().next().value;
+        if (oldest !== undefined) sent.delete(oldest);
+      }
+      // IDs can be reserved before commit. Deliver a late lower ID without
+      // moving the browser's reconnect cursor backwards.
+      cursor = Math.max(cursor, event.id);
+      reply.raw.write(eventFrame(event, cursor));
+    };
+    unsubscribe = app.events.subscribe(auth.user.id, (event) => {
+      if (!isOpen()) return;
+      if (!replaying) send(event);
+      else if (buffered.size >= replayPageSize * 2 && !buffered.has(event.id)) close();
+      else buffered.set(event.id, event);
+    });
+    unsubscribeReset = app.events.subscribeReset?.(close);
     heartbeat = createSessionHeartbeat({
       intervalMs: app.config.sseHeartbeatMs,
       validate: () => app.isSessionActive(auth.sessionId, auth.user.id),
       heartbeat: () => {
-        if (!reply.raw.destroyed && !reply.raw.writableEnded) {
-          reply.raw.write(`: heartbeat ${Date.now()}\n\n`);
-        }
+        if (isOpen()) reply.raw.write(`: heartbeat ${Date.now()}\n\n`);
       },
-      close: () => {
-        cleanup();
-        if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end();
-      },
+      close,
     });
-    request.raw.once("close", cleanup);
-    reply.raw.once("error", cleanup);
+
+    try {
+      if (replaying) {
+        let afterId = lastId;
+        while (isOpen()) {
+          const page = await app.events.replay(auth.user.id, afterId, replayPageSize);
+          if (!isOpen()) return;
+          for (const event of page) {
+            buffered.delete(event.id);
+            send(event);
+          }
+          const last = page.at(-1)?.id ?? afterId;
+          if (page.length < replayPageSize || last <= afterId) break;
+          afterId = last;
+        }
+        for (const event of [...buffered.values()].sort((a, b) => a.id - b.id)) send(event);
+        buffered.clear();
+        replaying = false;
+      }
+      if (isOpen()) reply.raw.write('event: ready\ndata: {"connected":true}\n\n');
+    } catch {
+      // Preserve the browser's delivered cursor and retry through normal auth.
+      close();
+    }
   });
 }

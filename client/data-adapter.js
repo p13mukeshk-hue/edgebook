@@ -600,6 +600,7 @@ export function createVpsDataAdapter(api) {
     },
     subscribe(onEvent, onError) {
       const events = new EventSource('/api/events', { withCredentials: true });
+      events.addEventListener('ready', () => onEvent?.({ type: 'stream.ready' }));
       events.onmessage = event => {
         try { onEvent?.(JSON.parse(event.data)); }
         catch (error) { onError?.(error); }
